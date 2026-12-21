@@ -1,7 +1,7 @@
-const C = 'magma-pos-1';
+const C = 'magma-pos-2';
 self.addEventListener('install', e => {
   self.skipWaiting();
-  e.waitUntil(caches.open(C).then(c => c.addAll(['./', 'index.html', 'manifest.webmanifest'])));
+  e.waitUntil(caches.open(C).then(c => c.addAll(['./', 'index.html', 'manifest.webmanifest', 'StarWebPrintBuilder.js', 'StarWebPrintTrader.js'])));
 });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 // 有網路時抓最新版並更新快取；斷網時用快取

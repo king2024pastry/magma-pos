@@ -76,6 +76,8 @@ label span{display:inline-block;width:130px;color:#555}
 <body>
 <div id="app"></div>
 <div id="printArea"></div>
+<script src="StarWebPrintBuilder.js"></script>
+<script src="StarWebPrintTrader.js"></script>
 <script>
 const SEED=[
 ['優惠禮盒',[['✧綜合六入起司塔✧單盒',500],['原味璀璨寶石單盒',570],['綜合璀璨寶石單盒',610],['原味豪華雙享(單盒)',780],['綜合豪華雙享(單盒)',820],['原味綜合六入單盒',460]]],
@@ -118,7 +120,7 @@ function render(){
  const tabs=[['sale','結帳'],['orders','訂單'],['close','關帳'],['menu','商品'],['settings','設定']];
  const s=stats(today());
  document.getElementById('app').innerHTML=`<nav><b>MAGMA</b>${tabs.map(([k,n])=>`<button class="${ui.tab===k?'on':''}" data-act="tab" data-id="${k}">${n}</button>`).join('')}
- <span>今日 ${s.count} 筆　${money(s.net)}</span></nav><main>${views[ui.tab]()}</main>${ui.modal?modalHtml():''}${ui.toast?`<div class="toast">${esc(ui.toast)}</div>`:''}`;
+ <span>今日 ${s.count} 筆　${money(s.net)}　v4</span></nav><main>${views[ui.tab]()}</main>${ui.modal?modalHtml():''}${ui.printing?'<div class="mask"><div class="dlg"><h3>列印中…</h3><p>請稍候，不要離開這個畫面。</p></div></div>':''}${ui.toast?`<div class="toast">${esc(ui.toast)}</div>`:''}`;
 }
 const views={
  sale(){
@@ -161,7 +163,7 @@ const views={
    <label><span>Logo 圖片</span><input type="file" accept="image/*" data-ch="logo"> ${s.logo?`<img src="${s.logo}" style="height:36px;vertical-align:middle"> <button class="ghost" data-act="logoDel">移除</button>`:''}</label>
    <label><span>單尾文字</span><textarea data-ch="set" data-id="footer" rows="5" style="width:min(420px,100%);vertical-align:top">${esc(s.footer)}</textarea></label>
    <label><span>列印張數</span><select data-ch="setNum" data-id="copies">${[1,2,3].map(n=>`<option ${s.copies==n?'selected':''}>${n}</option>`).join('')}</select></label>
-   <label><span>列印方式</span><select data-ch="set" data-id="printer"><option value="star" ${s.printer==='star'?'selected':''}>Star 出單機（PassPRNT App）</option><option value="browser" ${s.printer==='browser'?'selected':''}>瀏覽器列印（AirPrint）</option><option value="none" ${s.printer==='none'?'selected':''}>不列印</option></select></label>
+   <label><span>列印方式</span><select data-ch="set" data-id="printer"><option value="star" ${s.printer==='star'?'selected':''}>Star 出單機（自動判斷）</option><option value="webprnt" ${s.printer==='webprnt'?'selected':''}>Star 出單機（WebPRNT Browser App）</option><option value="browser" ${s.printer==='browser'?'selected':''}>瀏覽器列印（AirPrint）</option><option value="none" ${s.printer==='none'?'selected':''}>不列印</option></select></label>
    <label><span>多聯裁切方式</span><select data-ch="set" data-id="cutMode">${[['chain','自動連續列印（每聯裁切）'],['tap','每聯按一次（每聯裁切）'],['strip','印成一長條（不裁切）']].map(([v,n])=>`<option value="${v}" ${(s.cutMode||'chain')===v?'selected':''}>${n}</option>`).join('')}</select></label>
    <label><span>紙寬</span><select data-ch="setNum" data-id="paper"><option value="3" ${s.paper==3?'selected':''}>80mm（3 吋）</option><option value="2" ${s.paper==2?'selected':''}>58mm（2 吋）</option></select></label>
    <label><span>下一張單號</span><input type="number" data-ch="nextNo" value="${db.nextNo}"></label>
@@ -209,8 +211,59 @@ function summaryHtml(c,px){
  ${kv('結帳筆數',c.count)}${kv('營業淨額',money(c.net))}${kv('現金銷售',money(c.cash))}${kv('網路訂單',money(c.online))}${kv('折扣合計',money(c.disc))}${kv('作廢張數',c.voids)}
  ${c.staff!==undefined?kv('零用金',money(c.float))+kv('實點現金',money(c.counted))+kv('短溢',money(c.diff)):''}<div style="height:1.5em"></div></div>`;
 }
-function send(parts,drawer){
+/* --- Star WebPRNT Browser：把收據畫成圖送給出單機，可一次印多聯並各自裁切 --- */
+const IN_WEBPRNT=/StarWebPRNTBrowser/i.test(navigator.userAgent);
+function receiptOps(o){
+ const s=db.settings,L=[];
+ L.push(s.logo?{t:'img',src:s.logo}:{t:'c',text:s.name,size:40,bold:1});
+ L.push({t:'c',text:'交易明細'+(o.void?'（已作廢）':'')},{t:'kv',a:'單號 #'+no8(o.no),b:'當日 '+o.dayNo+' 號'},{t:'kv',a:stamp(o.time),b:'外帶'},{t:'hr'});
+ o.items.forEach(i=>L.push({t:'l',text:i.name},{t:'kv',a:'  '+money(i.price)+' × '+i.qty,b:money(i.price*i.qty)}));
+ L.push({t:'hr'},{t:'kv',a:'小計',b:money(o.subtotal)});if(o.discount)L.push({t:'kv',a:'折扣',b:money(-o.discount)});
+ L.push({t:'kv',a:'合計',b:money(o.total),size:34,bold:1},{t:'kv',a:'付款方式',b:o.pay});
+ if(o.pay==='現金')L.push({t:'kv',a:'收現',b:money(o.received)},{t:'kv',a:'找零',b:money(o.change)});
+ L.push({t:'hr'});s.footer.split('\n').forEach(x=>L.push({t:'c',text:x,size:20}));return L;
+}
+function summaryOps(c){
+ const closed=c.staff!==undefined,L=[{t:'c',text:closed?'關帳單':'小結單',size:34,bold:1},{t:'kv',a:'日期',b:c.date},{t:'kv',a:'列印時間',b:stamp(c.at).slice(5)}];
+ if(closed)L.push({t:'kv',a:'負責人',b:c.staff});
+ L.push({t:'hr'},{t:'kv',a:'結帳筆數',b:String(c.count)},{t:'kv',a:'營業淨額',b:money(c.net)},{t:'kv',a:'現金銷售',b:money(c.cash)},{t:'kv',a:'網路訂單',b:money(c.online)},{t:'kv',a:'折扣合計',b:money(c.disc)},{t:'kv',a:'作廢張數',b:String(c.voids)});
+ if(closed)L.push({t:'kv',a:'零用金',b:money(c.float)},{t:'kv',a:'實點現金',b:money(c.counted)},{t:'kv',a:'短溢',b:money(c.diff)});
+ return L;
+}
+async function drawOps(ops,W){
+ const F=(sz,b)=>(b?'700 ':'500 ')+sz+'px -apple-system,"PingFang TC","Microsoft JhengHei",sans-serif';
+ const m=document.createElement('canvas').getContext('2d'),P=6,rows=[];
+ const wrap=(text,sz,b,maxW)=>{m.font=F(sz,b);const out=[];let cur='';for(const ch of String(text)){if(cur&&m.measureText(cur+ch).width>maxW){out.push(cur);cur=ch}else cur+=ch}out.push(cur);return out};
+ for(const op of ops){
+  const sz=op.size||24,lh=Math.round(sz*1.4),font=F(sz,op.bold);
+  if(op.t==='hr')rows.push({h:16,draw:(c,y)=>{c.setLineDash([6,4]);c.beginPath();c.moveTo(P,y+8);c.lineTo(W-P,y+8);c.stroke();c.setLineDash([])}});
+  else if(op.t==='img'){const img=await new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=op.src});
+   if(img){const w=Math.min(Math.round(W*.85),img.width),h=Math.round(img.height*w/img.width);rows.push({h:h+8,draw:(c,y)=>c.drawImage(img,Math.round((W-w)/2),y,w,h)})}}
+  else if(op.t==='kv'){m.font=font;const bw=m.measureText(op.b).width,ls=wrap(op.a,sz,op.bold,W-2*P-bw-10);
+   ls.forEach((t,i)=>rows.push({h:lh,draw:(c,y)=>{c.font=font;c.textAlign='left';c.fillText(t,P,y+lh*.75);if(i===ls.length-1){c.textAlign='right';c.fillText(op.b,W-P,y+lh*.75)}}}))}
+  else wrap(op.text,sz,op.bold,W-2*P).forEach(t=>rows.push({h:lh,draw:(c,y)=>{c.font=font;c.textAlign=op.t==='c'?'center':'left';c.fillText(t,op.t==='c'?W/2:P,y+lh*.75)}}));
+ }
+ const H=rows.reduce((s,r)=>s+r.h,0)+30,cv=document.createElement('canvas');cv.width=W;cv.height=H;
+ const c=cv.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,W,H);c.fillStyle='#000';c.strokeStyle='#000';c.lineWidth=2;
+ let y=10;for(const r of rows){r.draw(c,y);y+=r.h}return cv;
+}
+async function sendWeb(opsList,drawer){
+ if(typeof StarWebPrintBuilder==='undefined'||typeof StarWebPrintTrader==='undefined')return toast('列印元件未載入，請重新整理');
+ const W=db.settings.paper==2?384:576,b=new StarWebPrintBuilder();let req=b.createInitializationElement();
+ if(drawer)req+=b.createPeripheralElement({channel:1,on:200,off:200});
+ for(const ops of opsList){const cv=await drawOps(ops,W),ctx=cv.getContext('2d');
+  for(let y=0;y<cv.height;y+=2400)req+=b.createBitImageElement({context:ctx,x:0,y:y,width:W,height:Math.min(2400,cv.height-y)});
+  req+=b.createCutPaperElement({feed:true,type:'partial'})}
+ const t=new StarWebPrintTrader({url:'http://localhost:8001/StarWebPRNT/SendMessage'});
+ const done=msg=>{ui.printing=false;msg?toast(msg):render()};
+ t.onReceive=r=>{if(String(r.traderSuccess)==='true')return done();let msg='列印失敗';
+  try{const a={traderStatus:r.traderStatus};msg+=t.isCoverOpen(a)?'：出單機上蓋未關':t.isPaperEnd(a)?'：沒紙了':t.isOffLine(a)?'：出單機離線':'（代碼 '+r.traderCode+'）'}catch(e){}done(msg)};
+ t.onError=r=>done('無法連線出單機（'+r.status+'）');
+ ui.printing=true;render();t.sendMessage({request:req});
+}
+function send(parts,drawer,opsList){
  const s=db.settings;if(s.printer==='none')return;
+ if(s.printer==='webprnt'||(s.printer==='star'&&IN_WEBPRNT)){sendWeb(opsList,drawer).catch(e=>{ui.printing=false;toast('列印發生錯誤：'+e.message)});return}
  if(s.printer==='browser'){document.getElementById('printArea').innerHTML=parts(12).join('<div style="page-break-after:always"></div>');setTimeout(()=>window.print(),50);return}
  // 每一聯各送一次列印工作，出單機才會在每聯之間自動裁切；錢箱只在第一聯開
  const bodies=parts(s.paper==2?22:26),site=location.origin+location.pathname,mode=s.cutMode||'chain';
@@ -227,7 +280,7 @@ function starUrl(body,drawer,back){
  const html='<html><head><meta charset="utf-8"><meta name="format-detection" content="telephone=no"><meta name="viewport" content="width='+w+'"></head><body style="margin:0;width:'+w+'px">'+body+'</body></html>';
  return 'starpassprnt://v1/print/nopreview?back='+encodeURIComponent(back)+'&size='+w+'&drawer='+(drawer?'ahead':'off')+'&cut=partial&html='+encodeURIComponent(html);
 }
-function printOrder(o,drawer,copies){send(px=>Array.from({length:copies||db.settings.copies},()=>receiptHtml(o,px)),drawer)}
+function printOrder(o,drawer,copies){const n=copies||db.settings.copies;send(px=>Array.from({length:n},()=>receiptHtml(o,px)),drawer,Array.from({length:n},()=>receiptOps(o)))}
 
 /* ---------- 動作 ---------- */
 function findItem(id){for(const c of db.menu){const i=c.items.find(x=>x.id===id);if(i)return{c,i}}}
@@ -267,8 +320,8 @@ const act={
  void(d){const o=db.orders.find(x=>x.id===d.id);ask('作廢 #'+no8(o.no)+'？','作廢後無法復原，金額會從營業額扣除。','作廢',()=>{o.void=true;o.voidAt=new Date().toISOString()})},
  doClose(){const s=stats(today()),f=Number(document.getElementById('cFloat').value||0),cv=document.getElementById('cCount').value,staff=document.getElementById('cStaff').value.trim();
   if(cv==='')return toast('請輸入實點現金');if(!staff)return toast('請輸入負責人');
-  const c=Object.assign({date:today(),at:new Date().toISOString(),staff,float:f,counted:Number(cv),diff:Number(cv)-(f+s.cash)},s);db.closes.push(c);save();toast('已關帳　短溢 '+money(c.diff));send(px=>[summaryHtml(c,px)],false)},
- printSum(){const c=Object.assign({date:today(),at:new Date().toISOString()},stats(today()));send(px=>[summaryHtml(c,px)],false)},
+  const c=Object.assign({date:today(),at:new Date().toISOString(),staff,float:f,counted:Number(cv),diff:Number(cv)-(f+s.cash)},s);db.closes.push(c);save();toast('已關帳　短溢 '+money(c.diff));send(px=>[summaryHtml(c,px)],false,[summaryOps(c)])},
+ printSum(){const c=Object.assign({date:today(),at:new Date().toISOString()},stats(today()));send(px=>[summaryHtml(c,px)],false,[summaryOps(c)])},
  catAdd(){db.menu.push({id:uid(),name:'新類別',items:[]});save();render()},
  catUp(d){const i=+d.id;if(i>0){[db.menu[i-1],db.menu[i]]=[db.menu[i],db.menu[i-1]];save();render()}},
  catDown(d){const i=+d.id;if(i<db.menu.length-1){[db.menu[i+1],db.menu[i]]=[db.menu[i],db.menu[i+1]];save();render()}},
