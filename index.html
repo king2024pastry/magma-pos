@@ -136,9 +136,13 @@ function mark(kind,id){if(!sync.out[kind].includes(id))sync.out[kind].push(id);s
 const pendingN=()=>sync.out.orders.length+sync.out.closes.length+(sync.out.cfg&&!sync.cfgAsk?1:0);
 function cloudTxt(){if(!fb||!fbUser)return '☁ 未連線';const n=pendingN();return n?'☁ 待上傳 '+n:syncErr?'☁ 同步失敗':'☁ 已同步'}
 function updateBadge(){const e=document.getElementById('cloud');if(e)e.textContent=cloudTxt()}
+const withT=(p,ms,label)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r({code:'timeout',message:label}),ms))]);
 function fbInit(){if(fb)return Promise.resolve(fb);if(fbLoading)return fbLoading;
- fbLoading=(async()=>{const [A,U,F]=await Promise.all([import('./firebase-app.js'),import('./firebase-auth.js'),import('./firebase-firestore-lite.js')]);
-  const app=A.initializeApp(FB),auth=U.getAuth(app);await auth.authStateReady();
+ fbLoading=(async()=>{
+  // 這套系統不使用 IndexedDB；部分 iPad 的 Safari 開啟 IndexedDB 會卡住不回應，導致登入停在「登入中」，所以先停用它
+  try{Object.defineProperty(window,'indexedDB',{value:undefined,configurable:true})}catch(e){}
+  const [A,U,F]=await withT(Promise.all([import('./firebase-app.js'),import('./firebase-auth.js'),import('./firebase-firestore-lite.js')]),25000,'載入元件');
+  const app=A.initializeApp(FB),auth=U.initializeAuth(app,{persistence:[U.browserLocalPersistence,U.inMemoryPersistence]});await withT(auth.authStateReady(),12000,'初始化');
   const x={auth,fs:F.getFirestore(app),U,F};fbUser=auth.currentUser;U.onAuthStateChanged(auth,u=>{fbUser=u;updateBadge()});fb=x;return x})();
  fbLoading.catch(()=>{fbLoading=null});return fbLoading}
 async function pull(){
@@ -173,11 +177,11 @@ async function syncNow(){if(!authed)return;if(syncing){syncAgain=true;return}syn
 function pushSoon(){clearTimeout(pushT);pushT=setTimeout(syncNow,400)}
 setInterval(()=>{if(document.visibilityState==='visible')syncNow()},60000);
 addEventListener('online',()=>syncNow());document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')syncNow()});
-const authMsg=e=>{const c=e&&e.code||'';return /invalid-credential|wrong-password|user-not-found|invalid-email|missing-password/.test(c)?'帳號或密碼錯誤':/network/.test(c)?'無法連線，請檢查網路':/too-many/.test(c)?'嘗試太多次，請稍後再試':/weak-password/.test(c)?'新密碼太短，至少 6 個字':'發生錯誤：'+(c||e&&e.message||e)};
+const authMsg=e=>{const c=e&&e.code||'';return c==='timeout'?'連線逾時（'+e.message+'），請確認網路後重新整理再試':/invalid-credential|wrong-password|user-not-found|invalid-email|missing-password/.test(c)?'帳號或密碼錯誤':/network/.test(c)?'無法連線，請檢查網路':/too-many/.test(c)?'嘗試太多次，請稍後再試':/weak-password/.test(c)?'新密碼太短，至少 6 個字':'發生錯誤：'+(c||e&&e.message||e)};
 async function doLogin(){const u=document.getElementById('lgUser').value.trim().toLowerCase(),pw=document.getElementById('lgPass').value,m=document.getElementById('lgMsg');
  if(!u||!pw){m.textContent='請輸入帳號和密碼';return}m.textContent='登入中…';
- try{await fbInit()}catch(e){m.textContent='無法連線，請檢查網路後再試';return}
- try{const r=await fb.U.signInWithEmailAndPassword(fb.auth,u.includes('@')?u:u+MAIL,pw);fbUser=r.user;localStorage.setItem(AK,'fb1');authed=true;render();syncNow()}
+ try{await fbInit()}catch(e){m.textContent=e&&e.code==='timeout'?authMsg(e):'無法載入登入元件：'+String(e&&(e.message||e.code)||e).slice(0,80);return}
+ try{const r=await withT(fb.U.signInWithEmailAndPassword(fb.auth,u.includes('@')?u:u+MAIL,pw),25000,'連線登入');fbUser=r.user;localStorage.setItem(AK,'fb1');authed=true;render();syncNow()}
  catch(e){const m2=document.getElementById('lgMsg');if(m2)m2.textContent=authMsg(e);const pwEl=document.getElementById('lgPass');if(pwEl)pwEl.value=''}}
 function startCloud(){if(sync.cfgAsk&&authed){ui.modal={kind:'cfgAsk'};render()}fbInit().then(()=>{if(fbUser&&!authed){authed=true;localStorage.setItem(AK,'fb1');render()}else if(!fbUser&&authed){authed=false;localStorage.removeItem(AK);render()}syncNow()}).catch(()=>updateBadge())}
 const loginHtml=()=>`<div class="page" style="max-width:420px;margin:8vh auto 0"><div class="card"><h3 style="text-align:center;letter-spacing:.2em">MAGMA POS</h3><form id="lgForm">
@@ -225,7 +229,7 @@ function render(){
  const tabs=[['sale','結帳'],['orders','訂單'],['close','關帳'],['report','報表'],['menu','商品'],['settings','設定']];
  const s=stats(today());
  document.getElementById('app').innerHTML=`<nav><b>MAGMA</b>${tabs.map(([k,n])=>`<button class="${ui.tab===k?'on':''}" data-act="tab" data-id="${k}">${n}</button>`).join('')}${db.settings.pin&&ui.admin?'<button data-act="lock">🔒 鎖定</button>':''}
- <span>今日 ${s.count} 筆　${money(s.net)}　<i id="cloud" style="font-style:normal">${cloudTxt()}</i>　v11</span></nav><main>${views[ui.tab]()}</main>${ui.modal?modalHtml():''}${ui.printing?'<div class="mask"><div class="dlg"><h3>列印中…</h3><p>請稍候，不要離開這個畫面。</p></div></div>':''}${ui.toast?`<div class="toast">${esc(ui.toast)}</div>`:''}`;
+ <span>今日 ${s.count} 筆　${money(s.net)}　<i id="cloud" style="font-style:normal">${cloudTxt()}</i>　v12</span></nav><main>${views[ui.tab]()}</main>${ui.modal?modalHtml():''}${ui.printing?'<div class="mask"><div class="dlg"><h3>列印中…</h3><p>請稍候，不要離開這個畫面。</p></div></div>':''}${ui.toast?`<div class="toast">${esc(ui.toast)}</div>`:''}`;
 }
 const views={
  sale(){
