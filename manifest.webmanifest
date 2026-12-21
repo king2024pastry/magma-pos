@@ -1,0 +1,9 @@
+{
+  "name": "美格瑪 POS",
+  "short_name": "美格瑪POS",
+  "start_url": "./",
+  "display": "browser",
+  "background_color": "#f3f1ec",
+  "theme_color": "#2b2622",
+  "lang": "zh-Hant"
+}

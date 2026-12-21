@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-title" content="美格瑪POS">
+<link rel="manifest" href="manifest.webmanifest">
+<title>美格瑪 POS</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;font-family:-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;background:#f3f1ec;color:#222;font-size:16px;overscroll-behavior:none}
+button{font:inherit;border:0;border-radius:10px;background:#fff;color:#222;padding:10px 14px;cursor:pointer;touch-action:manipulation}
+button:active{filter:brightness(.92)}
+input,textarea,select{font:inherit;padding:8px 10px;border:1px solid #cfcabd;border-radius:8px;background:#fff;min-width:0}
+#app{height:100%;display:flex;flex-direction:column}
+nav{display:flex;gap:6px;background:#2b2622;padding:8px 10px;align-items:center}
+nav b{color:#f5c04a;margin-right:10px;letter-spacing:.15em}
+nav button{background:transparent;color:#ddd;padding:8px 16px}
+nav button.on{background:#f5c04a;color:#222;font-weight:600}
+nav span{margin-left:auto;color:#aaa;font-size:13px}
+main{flex:1;min-height:0;overflow:auto}
+.sale{display:grid;grid-template-columns:150px 1fr 340px;height:100%}
+.cats{overflow:auto;background:#e7e3da;padding:8px;display:flex;flex-direction:column;gap:6px}
+.cats button{text-align:left;background:transparent;padding:12px 10px}
+.cats button.on{background:#2b2622;color:#fff}
+.items{overflow:auto;padding:10px;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;align-content:start}
+.items button{min-height:84px;display:flex;flex-direction:column;justify-content:space-between;text-align:left;box-shadow:0 1px 2px #0002}
+.items button i{font-style:normal;color:#a0651a;font-weight:600;align-self:flex-end}
+.items button.neg i{color:#c0392b}
+.cart{background:#fff;display:flex;flex-direction:column;border-left:1px solid #ddd;min-height:0}
+.lines{flex:1;overflow:auto;padding:6px 10px}
+.line{display:grid;grid-template-columns:1fr auto;gap:4px;padding:8px 0;border-bottom:1px solid #eee}
+.line .q{display:flex;gap:6px;align-items:center}
+.line .q button{background:#eee;padding:4px 12px;min-width:38px}
+.line small{color:#888}
+.tot{padding:10px;border-top:1px solid #ddd}
+.tot div{display:flex;justify-content:space-between;padding:2px 0}
+.tot .big{font-size:26px;font-weight:700}
+.row{display:flex;gap:8px;margin-top:8px}
+.row button{flex:1}
+.pri{background:#f5c04a;font-weight:700;padding:16px}
+.dark{background:#2b2622;color:#fff;font-weight:700;padding:16px}
+.ghost{background:#eee}
+.danger{background:#c0392b;color:#fff}
+.page{padding:16px;max-width:980px;margin:0 auto}
+.card{background:#fff;border-radius:12px;padding:14px;margin-bottom:14px}
+h3{margin:0 0 10px}
+table{width:100%;border-collapse:collapse}
+td,th{padding:8px 6px;border-bottom:1px solid #eee;text-align:left}
+td.r,th.r{text-align:right}
+tr.void td{color:#aaa;text-decoration:line-through}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.kv div{background:#f6f4ef;border-radius:10px;padding:10px}
+.kv small{display:block;color:#777}
+.kv b{font-size:22px}
+label{display:block;margin:8px 0}
+label span{display:inline-block;width:130px;color:#555}
+.mask{position:fixed;inset:0;background:#0007;display:flex;align-items:center;justify-content:center;z-index:9}
+.dlg{background:#fff;border-radius:14px;padding:16px;width:min(420px,94vw);max-height:92vh;overflow:auto}
+.disp{font-size:34px;text-align:right;padding:8px 12px;background:#f6f4ef;border-radius:10px;min-height:56px}
+.hint{text-align:right;color:#a0651a;font-weight:600;min-height:24px;margin:4px 0}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.pad button{background:#eee;font-size:22px;padding:14px}
+.quick{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.quick button{background:#fbe9bd}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#2b2622;color:#fff;padding:12px 20px;border-radius:24px;z-index:20;font-size:18px}
+.mrow{display:flex;gap:6px;margin:4px 0}
+.mrow input:first-child{flex:1}
+.mrow input.p{width:90px;text-align:right}
+.mrow button{background:#eee;padding:6px 10px}
+#printArea{display:none}
+@media print{#app,.toast,.mask{display:none!important}#printArea{display:block;width:72mm}}
+@media(max-width:820px){.sale{grid-template-columns:110px 1fr 280px}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="printArea"></div>
+<script>
+const SEED=[
+['優惠禮盒',[['✧綜合六入起司塔✧單盒',500],['原味璀璨寶石單盒',570],['綜合璀璨寶石單盒',610],['原味豪華雙享(單盒)',780],['綜合豪華雙享(單盒)',820],['原味綜合六入單盒',460]]],
+['半熟乳酪蛋糕',[['原味半熟乳酪5入',360],['半熟乳酪10入禮盒',720],['半熟乳酪蛋糕15入',1080],['琥珀金磚',380]]],
+['原味起司塔',[['原味起司塔1入',70],['原味起司塔6入',420],['原味9入',630],['叉燒起司塔',70]]],
+['特殊口味起司塔',[['檸檬起司塔1入',90],['烏龍起司塔1入',70],['海鹽焦糖可可起司塔1入',90],['鐵觀音起司塔',70]]],
+['千層酥',[['鐵觀音千層酥',210],['可可千層酥',210],['原味千層酥',160]]],
+['護心酥',[['護心酥8入',290]]],
+['保冷袋',[['保冷袋(藍)',30],['保冷袋(橘)',95]]],
+['折扣類',[['彌月試吃',350],['當日壽星買一送一',0],['分店消費積紅利',0],['黑貓冷凍運費$210',210],['滿千加購-中秋限定九入禮盒',473],['『加購』環保提袋',15],['『加購』橘色不織布袋',10],['『贈送』環保提袋一只',0],['加購九入大塑膠袋',3],['加購塑膠袋(大)',2],['加購塑膠袋(小)',1],['加購塑膠盒(二入裝)',2],['加購塑膠盒(單入)',1],['滿700贈送腰果塔一包',0],['『贈送』橘色不織布提袋',0],['滿1300贈送腰果塔一包',0],['贈: 原味起司塔一顆',0],['贈: 65元起司塔一顆',0],['贈: 起司塔二顆(任選)',0],['贈: 芋頭半熟乳酪蛋糕一盒',0],['贈: 原味半熟乳酪蛋糕一盒',0],['贈: 綜合起司塔六入一盒',0],['保冰劑',10],['保冰袋(大)',15],['保冰袋(贈)',0],['黑貓彌月冷凍運費',105],['團購原味起司塔6入',252],['團購綜合起司塔6入',273],['團購原味璀璨禮盒',336],['團購綜合璀璨禮盒',347],['100元抵用卷',-100],['常溫宅配運費130元',130],['壽星禮',0]]],
+['贈送區',[['首次加入LINE好友禮30元',-30]]],
+['彌月試吃',[['原味6入裝禮盒(彌月試吃)',315],['原味綜合6入裝禮盒(彌月試吃)',345],['綜合6入裝禮盒(彌月試吃)',375],['原味9入裝禮盒(彌月試吃)',473],['原味綜合9入裝禮盒(彌月試吃)',533],['原味乳酪蛋糕5入(彌月試吃)',270],['原味璀璨寶石禮盒(彌月試吃)',428],['綜合璀璨寶石禮盒(彌月試吃)',458],['原味豪華雙享禮盒(彌月試吃)',585],['綜合豪華雙享禮盒(彌月試吃)',615]]],
+['大筆訂單',[['禮盒$1000',1000],['禮盒$2000',2000],['禮盒$3000',3000],['禮盒$4000',4000],['禮盒$5000',5000],['佣金支出',1],['甜點',1]]]
+];
+const KEY='magma-pos-v1';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Math.random().toString(36).slice(2,10);
+const money=n=>(n<0?'-':'')+'$'+Math.abs(n).toLocaleString('en-US');
+const today=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const stamp=iso=>{const d=new Date(iso);return today(d)+' '+d.toTimeString().slice(0,8)};
+const no8=n=>String(n).padStart(8,'0');
+function fresh(){return{menu:SEED.map(([name,items])=>({id:uid(),name,items:items.map(([n,p])=>({id:uid(),name:n,price:p}))})),orders:[],closes:[],nextNo:1,
+ settings:{name:'MAGMA',footer:'感謝您對美格瑪MAGMA的喜愛\n建議您產品沒有食用完畢\n冷凍保存十五日或冷藏保存三日\n有任何問題歡迎於營業時間\n11點至19點來電062220800洽詢',copies:2,paper:3,printer:'star',logo:''}}}
+function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.menu)return d}catch(e){}return fresh()}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){toast('儲存失敗：空間不足，請先匯出備份')}}
+let db=load();
+const ui={tab:'sale',cat:db.menu[0]&&db.menu[0].id,cart:[],disc:null,modal:null,day:today(),toast:''};
+let toastTimer;
+function toast(m){ui.toast=m;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{ui.toast='';render()},3500);render()}
+
+const subtotal=()=>ui.cart.reduce((s,l)=>s+l.price*l.qty,0);
+function discAmt(){const d=ui.disc,sub=subtotal();if(!d||sub<=0)return 0;return d.type==='pct'?Math.round(sub*d.value/100):Math.min(d.value,sub)}
+const total=()=>subtotal()-discAmt();
+const dayOrders=day=>db.orders.filter(o=>o.date===day);
+function stats(day){const all=dayOrders(day),ok=all.filter(o=>!o.void);const sum=p=>ok.filter(o=>o.pay===p).reduce((s,o)=>s+o.total,0);
+ return{count:ok.length,voids:all.length-ok.length,net:ok.reduce((s,o)=>s+o.total,0),cash:sum('現金'),online:sum('網路訂單'),disc:ok.reduce((s,o)=>s+o.discount,0)}}
+
+/* ---------- 畫面 ---------- */
+function render(){
+ const tabs=[['sale','結帳'],['orders','訂單'],['close','關帳'],['menu','商品'],['settings','設定']];
+ const s=stats(today());
+ document.getElementById('app').innerHTML=`<nav><b>MAGMA</b>${tabs.map(([k,n])=>`<button class="${ui.tab===k?'on':''}" data-act="tab" data-id="${k}">${n}</button>`).join('')}
+ <span>今日 ${s.count} 筆　${money(s.net)}</span></nav><main>${views[ui.tab]()}</main>${ui.modal?modalHtml():''}${ui.toast?`<div class="toast">${esc(ui.toast)}</div>`:''}`;
+}
+const views={
+ sale(){
+  const cat=db.menu.find(c=>c.id===ui.cat)||db.menu[0];const sub=subtotal(),da=discAmt();
+  return `<div class="sale"><div class="cats">${db.menu.map(c=>`<button class="${cat&&c.id===cat.id?'on':''}" data-act="cat" data-id="${c.id}">${esc(c.name)}</button>`).join('')}</div>
+  <div class="items">${cat?cat.items.map(i=>`<button class="${i.price<0?'neg':''}" data-act="add" data-id="${i.id}"><span>${esc(i.name)}</span><i>${money(i.price)}</i></button>`).join(''):''}
+   <button data-act="custom" style="border:2px dashed #cfcabd;background:transparent"><span>自訂金額</span><i>＋</i></button></div>
+  <div class="cart"><div class="lines">${ui.cart.length?ui.cart.map((l,i)=>`<div class="line"><div>${esc(l.name)}<br><small>${money(l.price)}</small></div><div style="text-align:right"><b>${money(l.price*l.qty)}</b>
+   <div class="q"><button data-act="dec" data-id="${i}">−</button><button data-act="qty" data-id="${i}">${l.qty}</button><button data-act="inc" data-id="${i}">＋</button></div></div></div>`).join(''):'<p style="color:#999;text-align:center;margin-top:40px">點選左側商品加入</p>'}</div>
+  <div class="tot"><div><span>小計</span><span>${money(sub)}</span></div>
+   <div><span>折扣${ui.disc?(ui.disc.type==='pct'?`（${ui.disc.value}% off）`:''):''}</span><span>${da?money(-da):'$0'}</span></div>
+   <div class="big"><span>應收</span><span>${money(sub-da)}</span></div>
+   <div class="row"><button class="ghost" data-act="clear">清空</button><button class="ghost" data-act="disc">折扣</button></div>
+   <div class="row"><button class="pri" data-act="cash">現金結帳</button><button class="dark" data-act="online">網路訂單</button></div></div></div></div>`},
+ orders(){
+  const list=dayOrders(ui.day).slice().reverse(),s=stats(ui.day);
+  return `<div class="page"><div class="card"><label><span>日期</span><input type="date" data-ch="day" value="${ui.day}"></label>
+  <div class="kv"><div><small>結帳筆數</small><b>${s.count}</b></div><div><small>營業淨額</small><b>${money(s.net)}</b></div><div><small>現金</small><b>${money(s.cash)}</b></div><div><small>網路訂單</small><b>${money(s.online)}</b></div><div><small>作廢</small><b>${s.voids}</b></div></div></div>
+  <div class="card"><table><tr><th>單號</th><th>時間</th><th>當日號</th><th>付款</th><th class="r">金額</th><th></th></tr>
+  ${list.map(o=>`<tr class="${o.void?'void':''}"><td>#${no8(o.no)}</td><td>${stamp(o.time).slice(11)}</td><td>${o.dayNo}</td><td>${o.pay}</td><td class="r">${money(o.total)}</td><td class="r"><button class="ghost" data-act="order" data-id="${o.id}">明細</button></td></tr>`).join('')||'<tr><td colspan="6" style="color:#999">這天沒有訂單</td></tr>'}</table></div></div>`},
+ close(){
+  const d=today(),s=stats(d),done=db.closes.filter(c=>c.date===d);
+  return `<div class="page"><div class="card"><h3>今日小結（${d}）</h3><div class="kv"><div><small>結帳筆數</small><b>${s.count}</b></div><div><small>營業淨額</small><b>${money(s.net)}</b></div><div><small>現金銷售</small><b>${money(s.cash)}</b></div><div><small>網路訂單</small><b>${money(s.online)}</b></div><div><small>折扣合計</small><b>${money(s.disc)}</b></div><div><small>作廢張數</small><b>${s.voids}</b></div></div></div>
+  <div class="card"><h3>關帳</h3>${done.length?`<p style="color:#a0651a">今天已關帳 ${done.length} 次，可再次關帳。</p>`:''}
+   <label><span>開店零用金</span><input id="cFloat" type="number" inputmode="numeric" value="0"></label>
+   <label><span>實點現金</span><input id="cCount" type="number" inputmode="numeric" placeholder="錢箱內現金總額"></label>
+   <label><span>負責人</span><input id="cStaff" placeholder="姓名"></label>
+   <p>應有現金 <b id="cExp">${money(s.cash)}</b>　短溢 <b id="cDiff">—</b></p>
+   <div class="row"><button class="dark" data-act="doClose">關帳</button><button class="ghost" data-act="printSum">列印小結</button></div></div>
+  <div class="card"><h3>關帳紀錄</h3><table><tr><th>完成時間</th><th>負責人</th><th class="r">營業淨額</th><th class="r">作廢</th><th class="r">短溢</th></tr>
+  ${db.closes.slice(-30).reverse().map(c=>`<tr><td>${stamp(c.at)}</td><td>${esc(c.staff)}</td><td class="r">${money(c.net)}</td><td class="r">${c.voids}</td><td class="r">${money(c.diff)}</td></tr>`).join('')||'<tr><td colspan="5" style="color:#999">尚無紀錄</td></tr>'}</table></div></div>`},
+ menu(){
+  return `<div class="page"><p style="color:#777">修改後自動儲存。價格可填負數（折抵用）。</p>${db.menu.map((c,ci)=>`<div class="card"><div class="mrow"><input data-ch="catName" data-id="${c.id}" value="${esc(c.name)}" style="font-weight:700"><button data-act="catUp" data-id="${ci}">↑</button><button data-act="catDown" data-id="${ci}">↓</button><button data-act="catDel" data-id="${c.id}">刪除類別</button></div>
+  ${c.items.map((i,ii)=>`<div class="mrow"><input data-ch="itemName" data-id="${i.id}" value="${esc(i.name)}"><input class="p" type="number" data-ch="itemPrice" data-id="${i.id}" value="${i.price}"><button data-act="itemUp" data-id="${c.id}" data-i="${ii}">↑</button><button data-act="itemDel" data-id="${i.id}">✕</button></div>`).join('')}
+  <button class="ghost" data-act="itemAdd" data-id="${c.id}">＋ 新增品項</button></div>`).join('')}<button class="dark" data-act="catAdd">＋ 新增類別</button></div>`},
+ settings(){
+  const s=db.settings;
+  return `<div class="page"><div class="card"><h3>收據</h3>
+   <label><span>店名（無 Logo 時）</span><input data-ch="set" data-id="name" value="${esc(s.name)}"></label>
+   <label><span>Logo 圖片</span><input type="file" accept="image/*" data-ch="logo"> ${s.logo?`<img src="${s.logo}" style="height:36px;vertical-align:middle"> <button class="ghost" data-act="logoDel">移除</button>`:''}</label>
+   <label><span>單尾文字</span><textarea data-ch="set" data-id="footer" rows="5" style="width:min(420px,100%);vertical-align:top">${esc(s.footer)}</textarea></label>
+   <label><span>列印張數</span><select data-ch="setNum" data-id="copies">${[1,2,3].map(n=>`<option ${s.copies==n?'selected':''}>${n}</option>`).join('')}</select></label>
+   <label><span>列印方式</span><select data-ch="set" data-id="printer"><option value="star" ${s.printer==='star'?'selected':''}>Star 出單機（PassPRNT App）</option><option value="browser" ${s.printer==='browser'?'selected':''}>瀏覽器列印（AirPrint）</option><option value="none" ${s.printer==='none'?'selected':''}>不列印</option></select></label>
+   <label><span>紙寬</span><select data-ch="setNum" data-id="paper"><option value="3" ${s.paper==3?'selected':''}>80mm（3 吋）</option><option value="2" ${s.paper==2?'selected':''}>58mm（2 吋）</option></select></label>
+   <label><span>下一張單號</span><input type="number" data-ch="nextNo" value="${db.nextNo}"></label>
+   <div class="row"><button class="ghost" data-act="testPrint">測試列印（會開錢箱）</button></div></div>
+  <div class="card"><h3>資料</h3><p style="color:#777">資料只存在這台 iPad 的瀏覽器裡。請定期匯出備份；清除 Safari 網站資料會把資料刪掉。</p>
+   <div class="row"><button class="ghost" data-act="csv">匯出訂單 CSV</button><button class="ghost" data-act="backup">匯出完整備份</button></div>
+   <label><span>匯入備份</span><input type="file" accept=".json,application/json" data-ch="import"></label></div></div>`}
+};
+function modalHtml(){
+ const m=ui.modal;
+ if(m.kind==='pad')return `<div class="mask"><div class="dlg"><h3>${esc(m.title)}</h3><div class="disp">${esc(m.prefix||'')}${esc(m.value||'0')}${esc(m.suffix||'')}</div><div class="hint">${m.hint?esc(m.hint(Number(m.value||0))):''}</div>
+  <div class="quick">${(m.quick||[]).map(([l,v])=>`<button data-act="padQuick" data-id="${v}">${esc(l)}</button>`).join('')}</div>
+  <div class="pad">${['1','2','3','4','5','6','7','8','9','00','0','⌫'].map(k=>`<button data-act="padKey" data-id="${k}">${k}</button>`).join('')}</div>
+  <div class="row"><button class="ghost" data-act="closeModal">取消</button><button class="pri" data-act="padOk">確定</button></div></div></div>`;
+ if(m.kind==='disc')return `<div class="mask"><div class="dlg"><h3>折扣</h3><div class="row"><button class="pri" data-act="discAmt">折抵金額</button><button class="pri" data-act="discPct">打折（%）</button></div>
+  <div class="row"><button class="ghost" data-act="discClear">清除折扣</button><button class="ghost" data-act="closeModal">取消</button></div></div></div>`;
+ if(m.kind==='order'){const o=db.orders.find(x=>x.id===m.id);return `<div class="mask"><div class="dlg"><h3>#${no8(o.no)}${o.void?'（已作廢）':''}</h3><p>${stamp(o.time)}　當日 ${o.dayNo} 號</p>
+  <table>${o.items.map(i=>`<tr><td>${esc(i.name)} × ${i.qty}</td><td class="r">${money(i.price*i.qty)}</td></tr>`).join('')}
+  ${o.discount?`<tr><td>折扣</td><td class="r">${money(-o.discount)}</td></tr>`:''}<tr><th>合計</th><th class="r">${money(o.total)}</th></tr>
+  <tr><td>${o.pay}${o.pay==='現金'?` 收 ${money(o.received)}`:''}</td><td class="r">${o.pay==='現金'?'找 '+money(o.change):''}</td></tr></table>
+  <div class="row"><button class="ghost" data-act="reprint" data-id="${o.id}">重印</button>${o.void?'':`<button class="danger" data-act="void" data-id="${o.id}">作廢</button>`}<button class="ghost" data-act="closeModal">關閉</button></div></div></div>`}
+ if(m.kind==='confirm')return `<div class="mask"><div class="dlg"><h3>${esc(m.title)}</h3><p>${esc(m.text||'')}</p><div class="row"><button class="ghost" data-act="closeModal">取消</button><button class="danger" data-act="confirmOk">${esc(m.okText||'確定')}</button></div></div></div>`;
+ return '';
+}
+function pad(o){ui.modal=Object.assign({kind:'pad',value:''},o);render()}
+function ask(title,text,okText,ok){ui.modal={kind:'confirm',title,text,okText,ok};render()}
+
+/* ---------- 列印 ---------- */
+function receiptHtml(o,px){
+ const s=db.settings,line='<div style="border-top:1px dashed #000;margin:.5em 0"></div>',kv=(a,b,big)=>`<div style="display:flex;justify-content:space-between${big?';font-size:1.4em;font-weight:700':''}"><span>${a}</span><span>${b}</span></div>`;
+ return `<div style="font-family:-apple-system,'PingFang TC',sans-serif;font-size:${px}px;color:#000;line-height:1.4;padding:0 .3em">
+ <div style="text-align:center">${s.logo?`<img src="${s.logo}" style="max-width:85%">`:`<div style="font-size:1.9em;font-weight:700;letter-spacing:.25em">${esc(s.name)}</div>`}</div>
+ <div style="text-align:center;margin:.3em 0">交易明細${o.void?'（已作廢）':''}</div>
+ ${kv('單號 #'+no8(o.no),'當日 '+o.dayNo+' 號')}${kv(stamp(o.time),'外帶')}${line}
+ ${o.items.map(i=>`<div>${esc(i.name)}</div>${kv('　'+money(i.price)+' × '+i.qty,money(i.price*i.qty))}`).join('')}${line}
+ ${kv('小計',money(o.subtotal))}${o.discount?kv('折扣',money(-o.discount)):''}${kv('合計',money(o.total),1)}
+ ${kv('付款方式',o.pay)}${o.pay==='現金'?kv('收現',money(o.received))+kv('找零',money(o.change)):''}${line}
+ <div style="text-align:center;white-space:pre-line">${esc(s.footer)}</div><div style="height:1.5em"></div></div>`;
+}
+function summaryHtml(c,px){
+ const kv=(a,b)=>`<div style="display:flex;justify-content:space-between"><span>${a}</span><span>${b}</span></div>`;
+ return `<div style="font-family:-apple-system,'PingFang TC',sans-serif;font-size:${px}px;color:#000;line-height:1.5;padding:0 .3em"><div style="text-align:center;font-size:1.4em;font-weight:700">${c.staff!==undefined?'關帳單':'小結單'}</div>
+ ${kv('日期',c.date)}${kv('列印時間',stamp(c.at))}${c.staff!==undefined?kv('負責人',esc(c.staff)):''}<div style="border-top:1px dashed #000;margin:.5em 0"></div>
+ ${kv('結帳筆數',c.count)}${kv('營業淨額',money(c.net))}${kv('現金銷售',money(c.cash))}${kv('網路訂單',money(c.online))}${kv('折扣合計',money(c.disc))}${kv('作廢張數',c.voids)}
+ ${c.staff!==undefined?kv('零用金',money(c.float))+kv('實點現金',money(c.counted))+kv('短溢',money(c.diff)):''}<div style="height:1.5em"></div></div>`;
+}
+function send(parts,drawer){
+ const s=db.settings;if(s.printer==='none')return;
+ if(s.printer==='browser'){document.getElementById('printArea').innerHTML=parts(12).join('<div style="page-break-after:always"></div>');setTimeout(()=>window.print(),50);return}
+ const body=parts(s.paper==2?22:26).join('<div style="border-top:2px dashed #000;margin:1.5em 0"></div>');
+ const html='<html><head><meta charset="utf-8"></head><body style="margin:0">'+body+'</body></html>';
+ const back=location.origin+location.pathname;
+ location.href='starpassprnt://v1/print/nopreview?back='+encodeURIComponent(back)+'&size='+s.paper+'&drawer='+(drawer?'on':'off')+'&html='+encodeURIComponent(html);
+}
+function printOrder(o,drawer,copies){send(px=>Array.from({length:copies||db.settings.copies},()=>receiptHtml(o,px)),drawer)}
+
+/* ---------- 動作 ---------- */
+function findItem(id){for(const c of db.menu){const i=c.items.find(x=>x.id===id);if(i)return{c,i}}}
+function finish(pay,received){
+ const sub=subtotal(),da=discAmt(),t=sub-da,now=new Date(),d=today(now);
+ const o={id:uid(),no:db.nextNo++,dayNo:dayOrders(d).length+1,date:d,time:now.toISOString(),items:ui.cart.map(l=>({name:l.name,price:l.price,qty:l.qty})),subtotal:sub,discount:da,total:t,pay,received:received||0,change:pay==='現金'?(received||0)-t:0,void:false};
+ db.orders.push(o);save();ui.cart=[];ui.disc=null;ui.modal=null;
+ toast(pay==='現金'?`已結帳　找零 ${money(o.change)}`:'已結帳（網路訂單）');
+ printOrder(o,pay==='現金');
+}
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();a.remove()}
+const act={
+ tab(d){ui.tab=d.id;render()},
+ cat(d){ui.cat=d.id;render()},
+ add(d){const f=findItem(d.id);if(!f)return;const l=ui.cart.find(x=>x.id===d.id);l?l.qty++:ui.cart.push({id:d.id,name:f.i.name,price:f.i.price,qty:1});render()},
+ custom(){pad({title:'自訂金額',prefix:'$',ok:v=>{if(v>0)ui.cart.push({id:uid(),name:'自訂金額',price:v,qty:1})}})},
+ inc(d){ui.cart[d.id].qty++;render()},
+ dec(d){const l=ui.cart[d.id];if(--l.qty<=0)ui.cart.splice(d.id,1);render()},
+ qty(d){const l=ui.cart[d.id];pad({title:l.name+'　數量',ok:v=>{if(v>0)l.qty=v;else ui.cart.splice(d.id,1)}})},
+ clear(){if(!ui.cart.length)return;ask('清空這筆訂單？','','清空',()=>{ui.cart=[];ui.disc=null})},
+ disc(){ui.modal={kind:'disc'};render()},
+ discAmt(){pad({title:'折抵金額',prefix:'$',ok:v=>{ui.disc=v>0?{type:'amt',value:v}:null}})},
+ discPct(){pad({title:'打折（輸入折掉的 %）',suffix:'% off',quick:[['95 折',5],['9 折',10],['85 折',15],['8 折',20]],hint:v=>v?'折 '+money(Math.round(subtotal()*v/100)):'',ok:v=>{if(v>100){toast('不可超過 100%');return false}ui.disc=v>0?{type:'pct',value:v}:null}})},
+ discClear(){ui.disc=null;ui.modal=null;render()},
+ cash(){if(!ui.cart.length)return toast('尚未選擇商品');const t=total();if(t<0)return toast('應收金額不可為負');if(t===0)return finish('現金',0);
+  const q=[['剛好',t]];[100,500,1000].forEach(b=>{const v=Math.ceil(t/b)*b;if(v>t&&!q.some(x=>x[1]===v))q.push([money(v),v])});
+  pad({title:'現金結帳　應收 '+money(t),prefix:'$',quick:q,hint:v=>v>=t?'找零 '+money(v-t):'尚差 '+money(t-v),ok:v=>{if(v<t){toast('收現金額不足');return false}finish('現金',v);return 'done'}})},
+ online(){if(!ui.cart.length)return toast('尚未選擇商品');const t=total();if(t<0)return toast('應收金額不可為負');ask('以「網路訂單」結帳 '+money(t)+'？','不收現金、不開錢箱。','結帳',()=>{finish('網路訂單');return 'done'})},
+ padKey(d){const m=ui.modal;if(d.id==='⌫')m.value=m.value.slice(0,-1);else if((m.value+d.id).length<=7)m.value=String(Number(m.value+d.id));if(m.value==='0')m.value='';render()},
+ padQuick(d){ui.modal.value=String(d.id);render()},
+ padOk(){const m=ui.modal,r=m.ok(Number(m.value||0));if(r===false||r==='done')return;ui.modal=null;render()},
+ confirmOk(){const r=ui.modal.ok();if(r==='done')return;ui.modal=null;save();render()},
+ closeModal(){ui.modal=null;render()},
+ order(d){ui.modal={kind:'order',id:d.id};render()},
+ reprint(d){printOrder(db.orders.find(o=>o.id===d.id),false,1)},
+ void(d){const o=db.orders.find(x=>x.id===d.id);ask('作廢 #'+no8(o.no)+'？','作廢後無法復原，金額會從營業額扣除。','作廢',()=>{o.void=true;o.voidAt=new Date().toISOString()})},
+ doClose(){const s=stats(today()),f=Number(document.getElementById('cFloat').value||0),cv=document.getElementById('cCount').value,staff=document.getElementById('cStaff').value.trim();
+  if(cv==='')return toast('請輸入實點現金');if(!staff)return toast('請輸入負責人');
+  const c=Object.assign({date:today(),at:new Date().toISOString(),staff,float:f,counted:Number(cv),diff:Number(cv)-(f+s.cash)},s);db.closes.push(c);save();toast('已關帳　短溢 '+money(c.diff));send(px=>[summaryHtml(c,px)],false)},
+ printSum(){const c=Object.assign({date:today(),at:new Date().toISOString()},stats(today()));send(px=>[summaryHtml(c,px)],false)},
+ catAdd(){db.menu.push({id:uid(),name:'新類別',items:[]});save();render()},
+ catUp(d){const i=+d.id;if(i>0){[db.menu[i-1],db.menu[i]]=[db.menu[i],db.menu[i-1]];save();render()}},
+ catDown(d){const i=+d.id;if(i<db.menu.length-1){[db.menu[i+1],db.menu[i]]=[db.menu[i],db.menu[i+1]];save();render()}},
+ catDel(d){const c=db.menu.find(x=>x.id===d.id);ask('刪除類別「'+c.name+'」？','類別內 '+c.items.length+' 個品項會一併刪除。','刪除',()=>{db.menu=db.menu.filter(x=>x.id!==d.id);if(ui.cat===d.id)ui.cat=db.menu[0]&&db.menu[0].id})},
+ itemAdd(d){db.menu.find(c=>c.id===d.id).items.push({id:uid(),name:'新品項',price:0});save();render()},
+ itemUp(d){const a=db.menu.find(c=>c.id===d.id).items,i=+d.i;if(i>0){[a[i-1],a[i]]=[a[i],a[i-1]];save();render()}},
+ itemDel(d){const f=findItem(d.id);ask('刪除「'+f.i.name+'」？','','刪除',()=>{f.c.items=f.c.items.filter(x=>x.id!==d.id)})},
+ logoDel(){db.settings.logo='';save();render()},
+ testPrint(){printOrder({no:0,dayNo:0,time:new Date().toISOString(),items:[{name:'測試品項',price:70,qty:2}],subtotal:140,discount:0,total:140,pay:'現金',received:200,change:60},true,1)},
+ csv(){const q=v=>'"'+String(v).replace(/"/g,'""')+'"';const rows=[['單號','結帳時間','當日號','品項','小計','折扣','金額','付款','收現','找零','狀態']].concat(db.orders.map(o=>['#'+no8(o.no),stamp(o.time),o.dayNo,o.items.map(i=>i.name+'x'+i.qty).join('; '),o.subtotal,o.discount,o.total,o.pay,o.received,o.change,o.void?'作廢':'已開立']));
+  download('magma-orders-'+today()+'.csv','\ufeff'+rows.map(r=>r.map(q).join(',')).join('\r\n'),'text/csv')},
+ backup(){download('magma-pos-backup-'+today()+'.json',JSON.stringify(db),'application/json')}
+};
+const ch={
+ day(t){ui.day=t.value||today();render()},
+ catName(t,d){db.menu.find(c=>c.id===d.id).name=t.value;save()},
+ itemName(t,d){findItem(d.id).i.name=t.value;save()},
+ itemPrice(t,d){findItem(d.id).i.price=Math.round(Number(t.value)||0);save()},
+ set(t,d){db.settings[d.id]=t.value;save()},
+ setNum(t,d){db.settings[d.id]=Number(t.value);save()},
+ nextNo(t){const v=Math.floor(Number(t.value)),max=db.orders.reduce((m,o)=>Math.max(m,o.no),0);if(v>max){db.nextNo=v;save()}else{toast('單號必須大於已用過的 '+max);t.value=db.nextNo}},
+ logo(t){const f=t.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>{const w=Math.min(img.width,480),c=document.createElement('canvas');c.width=w;c.height=Math.round(img.height*w/img.width);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);db.settings.logo=c.toDataURL('image/jpeg',.8);save();render()};img.src=r.result};r.readAsDataURL(f)},
+ import(t){const f=t.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{let d;try{d=JSON.parse(r.result)}catch(e){}if(!d||!d.menu||!d.orders)return toast('檔案格式不正確');
+  ask('匯入備份？','會取代這台裝置上現有的 '+db.orders.length+' 筆訂單與商品設定。','取代',()=>{db=d;ui.cat=db.menu[0]&&db.menu[0].id})};r.readAsText(f)}
+};
+document.addEventListener('click',e=>{const t=e.target.closest('[data-act]');if(t&&act[t.dataset.act])act[t.dataset.act](t.dataset,t)});
+document.addEventListener('change',e=>{const t=e.target;if(t.dataset&&ch[t.dataset.ch])ch[t.dataset.ch](t,t.dataset)});
+document.addEventListener('input',e=>{if(e.target.id==='cFloat'||e.target.id==='cCount'){const s=stats(today()),f=Number(document.getElementById('cFloat').value||0),cv=document.getElementById('cCount').value;
+ document.getElementById('cExp').textContent=money(f+s.cash);document.getElementById('cDiff').textContent=cv===''?'—':money(Number(cv)-(f+s.cash))}});
+(function(){const p=new URLSearchParams(location.search),code=p.get('passprnt_code');if(code!==null){history.replaceState(null,'',location.pathname);if(code!=='0')setTimeout(()=>toast('列印失敗（代碼 '+code+'）：'+(p.get('passprnt_message')||'')),100)}})();
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+render();
+</script>
+</body>
+</html>
