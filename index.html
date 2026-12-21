@@ -98,7 +98,7 @@ const today=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(
 const stamp=iso=>{const d=new Date(iso);return today(d)+' '+d.toTimeString().slice(0,8)};
 const no8=n=>String(n).padStart(8,'0');
 function fresh(){return{menu:SEED.map(([name,items])=>({id:uid(),name,items:items.map(([n,p])=>({id:uid(),name:n,price:p}))})),orders:[],closes:[],nextNo:1,
- settings:{name:'MAGMA',footer:'感謝您對美格瑪MAGMA的喜愛\n建議您產品沒有食用完畢\n冷凍保存十五日或冷藏保存三日\n有任何問題歡迎於營業時間\n11點至19點來電062220800洽詢',copies:2,paper:3,printer:'star',logo:''}}}
+ settings:{name:'MAGMA',footer:'感謝您對美格瑪MAGMA的喜愛\n建議您產品沒有食用完畢\n冷凍保存十五日或冷藏保存三日\n有任何問題歡迎於營業時間\n11點至19點來電062220800洽詢',copies:2,paper:2,printer:'star',logo:''}}}
 function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.menu)return d}catch(e){}return fresh()}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){toast('儲存失敗：空間不足，請先匯出備份')}}
 let db=load();
@@ -183,6 +183,7 @@ function modalHtml(){
   <tr><td>${o.pay}${o.pay==='現金'?` 收 ${money(o.received)}`:''}</td><td class="r">${o.pay==='現金'?'找 '+money(o.change):''}</td></tr></table>
   <div class="row"><button class="ghost" data-act="reprint" data-id="${o.id}">重印</button>${o.void?'':`<button class="danger" data-act="void" data-id="${o.id}">作廢</button>`}<button class="ghost" data-act="closeModal">關閉</button></div></div></div>`}
  if(m.kind==='confirm')return `<div class="mask"><div class="dlg"><h3>${esc(m.title)}</h3><p>${esc(m.text||'')}</p><div class="row"><button class="ghost" data-act="closeModal">取消</button><button class="danger" data-act="confirmOk">${esc(m.okText||'確定')}</button></div></div></div>`;
+ if(m.kind==='next')return `<div class="mask"><div class="dlg"><h3>正在列印下一聯…</h3><p>如果沒有自動印出，請按下方按鈕。</p><div class="row"><button class="ghost" data-act="closeModal">不印了</button><button class="pri" data-act="nextPrint">列印下一聯</button></div></div></div>`;
  return '';
 }
 function pad(o){ui.modal=Object.assign({kind:'pad',value:''},o);render()}
@@ -210,10 +211,17 @@ function summaryHtml(c,px){
 function send(parts,drawer){
  const s=db.settings;if(s.printer==='none')return;
  if(s.printer==='browser'){document.getElementById('printArea').innerHTML=parts(12).join('<div style="page-break-after:always"></div>');setTimeout(()=>window.print(),50);return}
- const body=parts(s.paper==2?22:26).join('<div style="border-top:2px dashed #000;margin:1.5em 0"></div>');
- const html='<html><head><meta charset="utf-8"></head><body style="margin:0">'+body+'</body></html>';
- const back=location.origin+location.pathname;
- location.href='starpassprnt://v1/print/nopreview?back='+encodeURIComponent(back)+'&size='+s.paper+'&drawer='+(drawer?'on':'off')+'&html='+encodeURIComponent(html);
+ // 每一聯各送一次列印工作，出單機才會在每聯之間自動裁切；錢箱只在第一聯開
+ const urls=parts(s.paper==2?22:26).map((b,i)=>starUrl(b,drawer&&i===0));
+ localStorage.setItem(QK,JSON.stringify(urls.slice(1)));
+ location.href=urls[0];
+}
+const QK='magma-pos-queue';
+let pendingUrl='';
+function starUrl(body,drawer){
+ const w=db.settings.paper==2?384:576;
+ const html='<html><head><meta charset="utf-8"><meta name="format-detection" content="telephone=no"><meta name="viewport" content="width='+w+'"></head><body style="margin:0;width:'+w+'px">'+body+'</body></html>';
+ return 'starpassprnt://v1/print/nopreview?back='+encodeURIComponent(location.origin+location.pathname)+'&size='+w+'&drawer='+(drawer?'ahead':'off')+'&cut=partial&html='+encodeURIComponent(html);
 }
 function printOrder(o,drawer,copies){send(px=>Array.from({length:copies||db.settings.copies},()=>receiptHtml(o,px)),drawer)}
 
@@ -248,7 +256,8 @@ const act={
  padQuick(d){ui.modal.value=String(d.id);render()},
  padOk(){const m=ui.modal,r=m.ok(Number(m.value||0));if(r===false||r==='done')return;ui.modal=null;render()},
  confirmOk(){const r=ui.modal.ok();if(r==='done')return;ui.modal=null;save();render()},
- closeModal(){ui.modal=null;render()},
+ closeModal(){if(ui.modal&&ui.modal.kind==='next')localStorage.removeItem(QK);ui.modal=null;render()},
+ nextPrint(){if(pendingUrl)location.href=pendingUrl},
  order(d){ui.modal={kind:'order',id:d.id};render()},
  reprint(d){printOrder(db.orders.find(o=>o.id===d.id),false,1)},
  void(d){const o=db.orders.find(x=>x.id===d.id);ask('作廢 #'+no8(o.no)+'？','作廢後無法復原，金額會從營業額扣除。','作廢',()=>{o.void=true;o.voidAt=new Date().toISOString()})},
@@ -285,7 +294,12 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-act]');if(
 document.addEventListener('change',e=>{const t=e.target;if(t.dataset&&ch[t.dataset.ch])ch[t.dataset.ch](t,t.dataset)});
 document.addEventListener('input',e=>{if(e.target.id==='cFloat'||e.target.id==='cCount'){const s=stats(today()),f=Number(document.getElementById('cFloat').value||0),cv=document.getElementById('cCount').value;
  document.getElementById('cExp').textContent=money(f+s.cash);document.getElementById('cDiff').textContent=cv===''?'—':money(Number(cv)-(f+s.cash))}});
-(function(){const p=new URLSearchParams(location.search),code=p.get('passprnt_code');if(code!==null){history.replaceState(null,'',location.pathname);if(code!=='0')setTimeout(()=>toast('列印失敗（代碼 '+code+'）：'+(p.get('passprnt_message')||'')),100)}})();
+(function(){const p=new URLSearchParams(location.search),code=p.get('passprnt_code');if(code===null){localStorage.removeItem(QK);return}
+ history.replaceState(null,'',location.pathname);
+ let q=[];try{q=JSON.parse(localStorage.getItem(QK))||[]}catch(e){}
+ if(code!=='0'){localStorage.removeItem(QK);setTimeout(()=>toast('列印失敗（代碼 '+code+'）：'+(p.get('passprnt_message')||'')),100);return}
+ if(q.length){pendingUrl=q.shift();localStorage.setItem(QK,JSON.stringify(q));ui.modal={kind:'next'};setTimeout(()=>{location.href=pendingUrl},300)}
+})();
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 render();
 </script>
