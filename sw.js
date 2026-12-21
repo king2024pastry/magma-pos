@@ -1,4 +1,4 @@
-const C = 'magma-pos-10';
+const C = 'magma-pos-11';
 self.addEventListener('install', e => {
   self.skipWaiting();
   e.waitUntil(caches.open(C).then(c => c.addAll(['./', 'index.html', 'manifest.webmanifest', 'StarWebPrintBuilder.js', 'StarWebPrintTrader.js', 'firebase-app.js', 'firebase-auth.js', 'firebase-firestore-lite.js'])));
