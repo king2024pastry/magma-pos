@@ -1,4 +1,4 @@
-const C = 'magma-pos-2';
+const C = 'magma-pos-3';
 self.addEventListener('install', e => {
   self.skipWaiting();
   e.waitUntil(caches.open(C).then(c => c.addAll(['./', 'index.html', 'manifest.webmanifest', 'StarWebPrintBuilder.js', 'StarWebPrintTrader.js'])));
