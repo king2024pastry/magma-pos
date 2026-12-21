@@ -167,7 +167,7 @@ function render(){
  const tabs=[['sale','結帳'],['orders','訂單'],['close','關帳'],['report','報表'],['menu','商品'],['settings','設定']];
  const s=stats(today());
  document.getElementById('app').innerHTML=`<nav><b>MAGMA</b>${tabs.map(([k,n])=>`<button class="${ui.tab===k?'on':''}" data-act="tab" data-id="${k}">${n}</button>`).join('')}${db.settings.pin&&ui.admin?'<button data-act="lock">🔒 鎖定</button>':''}
- <span>今日 ${s.count} 筆　${money(s.net)}　v8</span></nav><main>${views[ui.tab]()}</main>${ui.modal?modalHtml():''}${ui.printing?'<div class="mask"><div class="dlg"><h3>列印中…</h3><p>請稍候，不要離開這個畫面。</p></div></div>':''}${ui.toast?`<div class="toast">${esc(ui.toast)}</div>`:''}`;
+ <span>今日 ${s.count} 筆　${money(s.net)}　v9</span></nav><main>${views[ui.tab]()}</main>${ui.modal?modalHtml():''}${ui.printing?'<div class="mask"><div class="dlg"><h3>列印中…</h3><p>請稍候，不要離開這個畫面。</p></div></div>':''}${ui.toast?`<div class="toast">${esc(ui.toast)}</div>`:''}`;
 }
 const views={
  sale(){
@@ -223,7 +223,7 @@ const views={
    <label><span>店名（無 Logo 時）</span><input data-ch="set" data-id="name" value="${esc(s.name)}"></label>
    <label><span>Logo 圖片</span><input type="file" accept="image/*" data-ch="logo"> ${s.logo?`<img src="${s.logo}" style="height:36px;vertical-align:middle"> <button class="ghost" data-act="logoDel">移除</button>`:''}</label>
    <label><span>單尾文字</span><textarea data-ch="set" data-id="footer" rows="5" style="width:min(420px,100%);vertical-align:top">${esc(s.footer)}</textarea></label>
-   <label><span>列印張數</span><select data-ch="setNum" data-id="copies">${[1,2,3].map(n=>`<option ${s.copies==n?'selected':''}>${n}</option>`).join('')}</select></label>
+   <label><span>列印張數</span><select data-ch="setNum" data-id="copies">${[0,1,2,3].map(n=>`<option value="${n}" ${s.copies==n?'selected':''}>${n?n:'0（不印收據）'}</option>`).join('')}</select></label>
    <label><span>列印方式</span><select data-ch="set" data-id="printer"><option value="star" ${s.printer==='star'?'selected':''}>Star 出單機（自動判斷）</option><option value="webprnt" ${s.printer==='webprnt'?'selected':''}>Star 出單機（WebPRNT Browser App）</option><option value="browser" ${s.printer==='browser'?'selected':''}>瀏覽器列印（AirPrint）</option><option value="none" ${s.printer==='none'?'selected':''}>不列印</option></select></label>
    <label><span>多聯裁切方式</span><select data-ch="set" data-id="cutMode">${[['tap','每聯按一次（每聯裁切）'],['strip','印成一長條（不裁切）']].map(([v,n])=>`<option value="${v}" ${(s.cutMode==='strip'?'strip':'tap')===v?'selected':''}>${n}</option>`).join('')}</select></label>
    <label><span>紙寬</span><select data-ch="setNum" data-id="paper"><option value="3" ${s.paper==3?'selected':''}>80mm（3 吋）</option><option value="2" ${s.paper==2?'selected':''}>58mm（2 吋）</option></select></label>
@@ -338,12 +338,15 @@ function send(parts,drawer,opsList){
 }
 const QK='magma-pos-queue';
 let pendingUrl='';
-function starUrl(body,drawer,back){
+function starUrl(body,drawer,back,cut){
  const w=db.settings.paper==2?384:576;
  const html='<html><head><meta charset="utf-8"><meta name="format-detection" content="telephone=no"><meta name="viewport" content="width='+w+'"></head><body style="margin:0;width:'+w+'px">'+body+'</body></html>';
- return 'starpassprnt://v1/print/nopreview?back='+encodeURIComponent(back)+'&size='+w+'&drawer='+(drawer?'ahead':'off')+'&cut=partial&html='+encodeURIComponent(html);
+ return 'starpassprnt://v1/print/nopreview?back='+encodeURIComponent(back)+'&size='+w+'&drawer='+(drawer?'ahead':'off')+'&cut='+(cut||'partial')+'&html='+encodeURIComponent(html);
 }
-function printOrder(o,drawer,copies){const n=copies||db.settings.copies;send(px=>Array.from({length:n},()=>receiptHtml(o,px)),drawer,Array.from({length:n},()=>receiptOps(o)))}
+function openDrawer(){const s=db.settings;
+ if(s.printer==='webprnt'||(s.printer==='star'&&IN_WEBPRNT)){sendWeb([],true).catch(e=>{ui.printing=false;toast('開錢箱發生錯誤：'+e.message)});return}
+ if(s.printer!=='star')return;localStorage.removeItem(QK);location.href=starUrl('<div style="height:1px"></div>',true,location.origin+location.pathname,'nocut')}
+function printOrder(o,drawer,copies){const n=copies==null?db.settings.copies:copies;if(n<1){if(drawer)openDrawer();return}send(px=>Array.from({length:n},()=>receiptHtml(o,px)),drawer,Array.from({length:n},()=>receiptOps(o)))}
 
 /* ---------- 動作 ---------- */
 function findItem(id){for(const c of db.menu){const i=c.items.find(x=>x.id===id);if(i)return{c,i}}}
