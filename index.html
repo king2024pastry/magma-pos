@@ -115,6 +115,18 @@ const dayOrders=day=>db.orders.filter(o=>o.date===day);
 function stats(day){const all=dayOrders(day),ok=all.filter(o=>!o.void);const sum=p=>ok.filter(o=>o.pay===p).reduce((s,o)=>s+o.total,0);
  return{count:ok.length,voids:all.length-ok.length,net:ok.reduce((s,o)=>s+o.total,0),cash:sum('現金'),online:sum('網路訂單'),disc:ok.reduce((s,o)=>s+o.discount,0)}}
 
+/* ---------- 登入 ---------- */
+const AK='magma-pos-auth',AUTH='21f02755617dcd42bd20ceaef0321b3e1c9a87ef0a8dff8e69e2b43f4fa01488';
+let authed=localStorage.getItem(AK)===AUTH;
+async function sha(t){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+async function doLogin(){const u=document.getElementById('lgUser').value.trim().toLowerCase(),pw=document.getElementById('lgPass').value,m=document.getElementById('lgMsg');
+ let h='';try{h=await sha('magma-pos|'+u+'|'+pw)}catch(e){m.textContent='這個瀏覽器無法登入，請改用 Safari 開啟 https 網址';return}
+ if(h===AUTH){localStorage.setItem(AK,AUTH);authed=true;render()}else{m.textContent='帳號或密碼錯誤';document.getElementById('lgPass').value=''}}
+const loginHtml=()=>`<div class="page" style="max-width:420px;margin:8vh auto 0"><div class="card"><h3 style="text-align:center;letter-spacing:.2em">MAGMA POS</h3><form id="lgForm">
+ <label><span>帳號</span><input id="lgUser" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="username"></label>
+ <label><span>密碼</span><input id="lgPass" type="password" autocomplete="current-password"></label>
+ <p id="lgMsg" style="color:#b3261e;min-height:1.4em"></p><div class="row"><button class="dark" type="submit">登入</button></div></form></div></div>`;
+
 /* ---------- 管理密碼 ---------- */
 const hashPin=p=>{let h=2166136261;for(const c of 'magma:'+p){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return(h>>>0).toString(16)};
 const LOCKED=['report','menu','settings'];
@@ -151,10 +163,11 @@ function reportOps(r){
 
 /* ---------- 畫面 ---------- */
 function render(){
+ if(!authed){document.getElementById('app').innerHTML=loginHtml();return}
  const tabs=[['sale','結帳'],['orders','訂單'],['close','關帳'],['report','報表'],['menu','商品'],['settings','設定']];
  const s=stats(today());
  document.getElementById('app').innerHTML=`<nav><b>MAGMA</b>${tabs.map(([k,n])=>`<button class="${ui.tab===k?'on':''}" data-act="tab" data-id="${k}">${n}</button>`).join('')}${db.settings.pin&&ui.admin?'<button data-act="lock">🔒 鎖定</button>':''}
- <span>今日 ${s.count} 筆　${money(s.net)}　v7</span></nav><main>${views[ui.tab]()}</main>${ui.modal?modalHtml():''}${ui.printing?'<div class="mask"><div class="dlg"><h3>列印中…</h3><p>請稍候，不要離開這個畫面。</p></div></div>':''}${ui.toast?`<div class="toast">${esc(ui.toast)}</div>`:''}`;
+ <span>今日 ${s.count} 筆　${money(s.net)}　v8</span></nav><main>${views[ui.tab]()}</main>${ui.modal?modalHtml():''}${ui.printing?'<div class="mask"><div class="dlg"><h3>列印中…</h3><p>請稍候，不要離開這個畫面。</p></div></div>':''}${ui.toast?`<div class="toast">${esc(ui.toast)}</div>`:''}`;
 }
 const views={
  sale(){
@@ -216,6 +229,7 @@ const views={
    <label><span>紙寬</span><select data-ch="setNum" data-id="paper"><option value="3" ${s.paper==3?'selected':''}>80mm（3 吋）</option><option value="2" ${s.paper==2?'selected':''}>58mm（2 吋）</option></select></label>
    <label><span>下一張單號</span><input type="number" data-ch="nextNo" value="${db.nextNo}"></label>
    <div class="row"><button class="ghost" data-act="testPrint">測試列印（會開錢箱）</button></div></div>
+  <div class="card"><h3>登入</h3><p style="color:#777">這台裝置登入後會保持登入。換人保管 iPad 或送修前請先登出。</p><div class="row"><button class="ghost" data-act="logout">登出</button></div></div>
   <div class="card"><h3>管理密碼</h3><p style="color:#777">設定後，進入「報表、商品、設定」、作廢訂單、查看以前日期的訂單都要先輸入密碼。結帳、當日訂單、關帳不受影響。回到「結帳」頁會自動鎖定。</p>
    <p>目前狀態：<b>${s.pin?'已設定':'未設定（任何人都能進入）'}</b></p>
    <div class="row"><button class="dark" data-act="pinSet">${s.pin?'變更密碼':'設定密碼'}</button>${s.pin?'<button class="ghost" data-act="pinClear">取消密碼</button>':''}</div></div>
@@ -378,6 +392,7 @@ const act={
   const rows=[['銷售報表',r.from+' ~ '+r.to],[],['營業淨額',r.net],['營業天數',r.days.length],['結帳筆數',r.count],['現金',r.cash],['網路訂單',r.online],['銷售合計（折扣前）',r.gross],['折扣合計',r.disc],['作廢張數',r.voids],[],
    ['類別','數量','金額']].concat(r.cats.map(c=>[c.name,c.qty,c.amt]),[[],['商品','類別','數量','金額']],r.items.map(i=>[i.name,i.cat,i.qty,i.amt]),[[],['日期','筆數','現金','網路訂單','營業淨額']],r.days.map(d=>[d.date,d.count,d.cash,d.online,d.net]));
   download('magma-report-'+r.from+'_'+r.to+'.csv','\ufeff'+rows.map(x=>x.map(q).join(',')).join('\r\n'),'text/csv')},
+ logout(){ask('登出？','登出後要重新輸入帳號密碼才能使用。資料不會被刪除。','登出',()=>{localStorage.removeItem(AK);authed=false;lock();ui.tab='sale'})},
  pinSet(){pad({title:'設定新管理密碼（4～6 位數字）',raw:1,ok:a=>{if(a.length<4){toast('至少 4 位數字');return false}
   pad({title:'再輸入一次新密碼',raw:1,ok:b=>{ui.modal=null;if(a!==b){toast('兩次輸入不一致，密碼沒有變更')}else{db.settings.pin=hashPin(a);ui.admin=true;save();toast('管理密碼已設定')}return 'done'}});return 'done'}})},
  pinClear(){ask('取消管理密碼？','取消後任何人都能進入報表、商品、設定。','取消密碼',()=>{delete db.settings.pin})},
@@ -409,6 +424,7 @@ const ch={
   ask('匯入備份？','會取代這台裝置上現有的 '+db.orders.length+' 筆訂單與商品設定。','取代',()=>{db=d;ui.cat=db.menu[0]&&db.menu[0].id})};r.readAsText(f)}
 };
 document.addEventListener('click',e=>{const t=e.target.closest('[data-act]');if(t&&act[t.dataset.act])act[t.dataset.act](t.dataset,t)});
+document.addEventListener('submit',e=>{if(e.target.id==='lgForm'){e.preventDefault();doLogin()}});
 document.addEventListener('change',e=>{const t=e.target;if(t.dataset&&ch[t.dataset.ch])ch[t.dataset.ch](t,t.dataset)});
 document.addEventListener('input',e=>{if(e.target.id==='cFloat'||e.target.id==='cCount'){const s=stats(today()),f=Number(document.getElementById('cFloat').value||0),cv=document.getElementById('cCount').value;
  document.getElementById('cExp').textContent=money(f+s.cash);document.getElementById('cDiff').textContent=cv===''?'—':money(Number(cv)-(f+s.cash))}});
