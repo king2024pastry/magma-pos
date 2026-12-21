@@ -98,8 +98,8 @@ const today=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(
 const stamp=iso=>{const d=new Date(iso);return today(d)+' '+d.toTimeString().slice(0,8)};
 const no8=n=>String(n).padStart(8,'0');
 function fresh(){return{menu:SEED.map(([name,items])=>({id:uid(),name,items:items.map(([n,p])=>({id:uid(),name:n,price:p}))})),orders:[],closes:[],nextNo:1,
- settings:{name:'MAGMA',footer:'感謝您對美格瑪MAGMA的喜愛\n建議您產品沒有食用完畢\n冷凍保存十五日或冷藏保存三日\n有任何問題歡迎於營業時間\n11點至19點來電062220800洽詢',copies:2,paper:2,printer:'star',logo:''}}}
-function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.menu)return d}catch(e){}return fresh()}
+ settings:{name:'MAGMA',footer:'感謝您對美格瑪MAGMA的喜愛\n建議您產品沒有食用完畢\n冷凍保存十五日或冷藏保存三日\n有任何問題歡迎於營業時間\n11點至19點來電062220800洽詢',copies:2,paper:2,pv:1,printer:'star',logo:''}}}
+function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.menu){if(!d.settings.pv){d.settings.paper=2;d.settings.pv=1;localStorage.setItem(KEY,JSON.stringify(d))}return d}}catch(e){}return fresh()}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){toast('儲存失敗：空間不足，請先匯出備份')}}
 let db=load();
 const ui={tab:'sale',cat:db.menu[0]&&db.menu[0].id,cart:[],disc:null,modal:null,day:today(),toast:''};
