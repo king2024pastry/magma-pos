@@ -130,8 +130,10 @@ let lastCfgSig=cfgSig();
 function applyCfg(d){if(Array.isArray(d.menu))db.menu=d.menu;const st=d.settings||{};CFG_KEYS.forEach(k=>{if(st[k]===undefined)delete db.settings[k];else db.settings[k]=st[k]});
  if(db.settings.name===undefined)db.settings.name='MAGMA';if(db.settings.footer===undefined)db.settings.footer='';if(db.settings.logo===undefined)db.settings.logo='';if(db.settings.copies===undefined)db.settings.copies=2;
  db.noFloor=d.noFloor||0;db.cfgU=d.u||0;lastCfgSig=cfgSig();if(!db.menu.find(c=>c.id===ui.cat))ui.cat=db.menu[0]&&db.menu[0].id}
+const cfgKey=d=>JSON.stringify([(d.menu||[]).map(c=>[c.name,(c.items||[]).map(i=>[i.name,i.price])]),(d.settings||{}).name||'',(d.settings||{}).footer||'']);
+const cfgInfo=d=>(d.menu||[]).length+' 個類別、'+(d.menu||[]).reduce((n,c)=>n+(c.items||[]).length,0)+' 個品項';
 function mark(kind,id){if(!sync.out[kind].includes(id))sync.out[kind].push(id);saveSync();pushSoon()}
-const pendingN=()=>sync.out.orders.length+sync.out.closes.length+(sync.out.cfg?1:0);
+const pendingN=()=>sync.out.orders.length+sync.out.closes.length+(sync.out.cfg&&!sync.cfgAsk?1:0);
 function cloudTxt(){if(!fb||!fbUser)return '☁ 未連線';const n=pendingN();return n?'☁ 待上傳 '+n:syncErr?'☁ 同步失敗':'☁ 已同步'}
 function updateBadge(){const e=document.getElementById('cloud');if(e)e.textContent=cloudTxt()}
 function fbInit(){if(fb)return Promise.resolve(fb);if(fbLoading)return fbLoading;
@@ -149,7 +151,9 @@ async function pull(){
    const i=db[kind].findIndex(y=>y.id===d.id);if(i<0){db[kind].push(d);changed=true}else if(JSON.stringify(db[kind][i])!==JSON.stringify(d)){db[kind][i]=d;changed=true}});
   sync.last[kind]=mx}
  const c=await F.getDoc(F.doc(fb.fs,ROOT+'config/main'));
- if(c.exists()){const d=c.data();if(!sync.init){applyCfg(d);sync.out.cfg=false;changed=true}else if(!sync.out.cfg&&d.u!==db.cfgU){applyCfg(d);changed=true}}
+ if(c.exists()){const d=c.data();
+  if(!sync.init){if(db.orders.length&&cfgKey(d)!==cfgKey(cfgPart())){sync.cfgAsk=cfgInfo(cfgPart())+'|'+cfgInfo(d);ui.modal={kind:'cfgAsk'};setTimeout(render,0)}else{applyCfg(d);sync.out.cfg=false;changed=true}}
+  else if(!sync.cfgAsk&&!sync.out.cfg&&d.u!==db.cfgU){applyCfg(d);changed=true}}
  else sync.out.cfg=true;
  sync.init=true;saveSync();
  if(changed){db.orders.sort((a,b)=>a.time<b.time?-1:a.time>b.time?1:0);db.closes.sort((a,b)=>a.at<b.at?-1:a.at>b.at?1:0);
@@ -161,7 +165,7 @@ async function push(){
   const ids=sync.out[kind].slice(0,200),batch=F.writeBatch(fb.fs);let n=0;
   ids.forEach(id=>{const d=db[kind].find(x=>x.id===id);if(d){batch.set(F.doc(fb.fs,ROOT+kind+'/'+id),clean(d));n++}});
   if(n)await batch.commit();sync.out[kind]=sync.out[kind].filter(id=>!ids.includes(id));saveSync();updateBadge()}
- if(sync.out.cfg){const u=db.cfgU||(db.cfgU=Date.now());await F.setDoc(F.doc(fb.fs,ROOT+'config/main'),clean(Object.assign(cfgPart(),{u})));if(db.cfgU===u){sync.out.cfg=false;saveSync()}}}
+ if(sync.out.cfg&&!sync.cfgAsk){const u=db.cfgU||(db.cfgU=Date.now());await F.setDoc(F.doc(fb.fs,ROOT+'config/main'),clean(Object.assign(cfgPart(),{u})));if(db.cfgU===u){sync.out.cfg=false;saveSync()}}}
 let syncing=false,syncAgain=false,pushT;
 async function syncNow(){if(!authed)return;if(syncing){syncAgain=true;return}syncing=true;
  try{await fbInit();if(fbUser){await pull();await push();syncErr=''}}catch(e){syncErr=String(e&&(e.code||e.message)||e)}
@@ -175,7 +179,7 @@ async function doLogin(){const u=document.getElementById('lgUser').value.trim().
  try{await fbInit()}catch(e){m.textContent='無法連線，請檢查網路後再試';return}
  try{const r=await fb.U.signInWithEmailAndPassword(fb.auth,u.includes('@')?u:u+MAIL,pw);fbUser=r.user;localStorage.setItem(AK,'fb1');authed=true;render();syncNow()}
  catch(e){const m2=document.getElementById('lgMsg');if(m2)m2.textContent=authMsg(e);const pwEl=document.getElementById('lgPass');if(pwEl)pwEl.value=''}}
-function startCloud(){fbInit().then(()=>{if(fbUser&&!authed){authed=true;localStorage.setItem(AK,'fb1');render()}else if(!fbUser&&authed){authed=false;localStorage.removeItem(AK);render()}syncNow()}).catch(()=>updateBadge())}
+function startCloud(){if(sync.cfgAsk&&authed){ui.modal={kind:'cfgAsk'};render()}fbInit().then(()=>{if(fbUser&&!authed){authed=true;localStorage.setItem(AK,'fb1');render()}else if(!fbUser&&authed){authed=false;localStorage.removeItem(AK);render()}syncNow()}).catch(()=>updateBadge())}
 const loginHtml=()=>`<div class="page" style="max-width:420px;margin:8vh auto 0"><div class="card"><h3 style="text-align:center;letter-spacing:.2em">MAGMA POS</h3><form id="lgForm">
  <label><span>帳號</span><input id="lgUser" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="username"></label>
  <label><span>密碼</span><input id="lgPass" type="password" autocomplete="current-password"></label>
@@ -221,7 +225,7 @@ function render(){
  const tabs=[['sale','結帳'],['orders','訂單'],['close','關帳'],['report','報表'],['menu','商品'],['settings','設定']];
  const s=stats(today());
  document.getElementById('app').innerHTML=`<nav><b>MAGMA</b>${tabs.map(([k,n])=>`<button class="${ui.tab===k?'on':''}" data-act="tab" data-id="${k}">${n}</button>`).join('')}${db.settings.pin&&ui.admin?'<button data-act="lock">🔒 鎖定</button>':''}
- <span>今日 ${s.count} 筆　${money(s.net)}　<i id="cloud" style="font-style:normal">${cloudTxt()}</i>　v10</span></nav><main>${views[ui.tab]()}</main>${ui.modal?modalHtml():''}${ui.printing?'<div class="mask"><div class="dlg"><h3>列印中…</h3><p>請稍候，不要離開這個畫面。</p></div></div>':''}${ui.toast?`<div class="toast">${esc(ui.toast)}</div>`:''}`;
+ <span>今日 ${s.count} 筆　${money(s.net)}　<i id="cloud" style="font-style:normal">${cloudTxt()}</i>　v11</span></nav><main>${views[ui.tab]()}</main>${ui.modal?modalHtml():''}${ui.printing?'<div class="mask"><div class="dlg"><h3>列印中…</h3><p>請稍候，不要離開這個畫面。</p></div></div>':''}${ui.toast?`<div class="toast">${esc(ui.toast)}</div>`:''}`;
 }
 const views={
  sale(){
@@ -305,6 +309,8 @@ function modalHtml(){
   <tr><td>${o.pay}${o.pay==='現金'?` 收 ${money(o.received)}`:''}</td><td class="r">${o.pay==='現金'?'找 '+money(o.change):''}</td></tr></table>
   <div class="row"><button class="ghost" data-act="reprint" data-id="${o.id}">重印</button>${o.void?'':`<button class="danger" data-act="void" data-id="${o.id}">作廢</button>`}<button class="ghost" data-act="closeModal">關閉</button></div></div></div>`}
  if(m.kind==='confirm')return `<div class="mask"><div class="dlg"><h3>${esc(m.title)}</h3><p>${esc(m.text||'')}</p><div class="row"><button class="ghost" data-act="closeModal">取消</button><button class="danger" data-act="confirmOk">${esc(m.okText||'確定')}</button></div></div></div>`;
+ if(m.kind==='cfgAsk'){const [a,b]=String(sync.cfgAsk||'|').split('|');return `<div class="mask"><div class="dlg"><h3>菜單要用哪一份？</h3><p>這台裝置上的菜單和收據設定，跟雲端上的不一樣。請選擇要保留哪一份，另一份會被取代。訂單紀錄不受影響。</p>
+  <p>這台裝置：<b>${esc(a)}</b><br>雲端：<b>${esc(b)}</b></p><div class="row"><button class="pri" data-act="cfgLocal">用這台裝置的</button><button class="dark" data-act="cfgRemote">用雲端的</button></div></div></div>`}
  if(m.kind==='pw')return `<div class="mask"><div class="dlg"><h3>變更登入密碼</h3><label><span>目前密碼</span><input id="pwCur" type="password" autocomplete="current-password"></label><label><span>新密碼</span><input id="pwNew" type="password" autocomplete="new-password"></label><label><span>再輸入一次</span><input id="pwNew2" type="password" autocomplete="new-password"></label>
   <p id="pwMsg" style="color:#b3261e;min-height:1.4em"></p><div class="row"><button class="ghost" data-act="closeModal">取消</button><button class="pri" data-act="pwOk">變更</button></div></div></div>`;
  if(m.kind==='next')return `<div class="mask"><div class="dlg"><h3>正在列印下一聯…</h3><p>如果沒有自動印出，請按下方按鈕。</p><div class="row"><button class="ghost" data-act="closeModal">不印了</button><button class="pri" data-act="nextPrint">列印下一聯</button></div></div></div>`;
@@ -436,7 +442,7 @@ const act={
  padQuick(d){ui.modal.value=String(d.id);render()},
  padOk(){const m=ui.modal,r=m.ok(m.raw?m.value:Number(m.value||0));if(r===false||r==='done')return;ui.modal=null;render()},
  confirmOk(){const r=ui.modal.ok();if(r==='done')return;ui.modal=null;save();render()},
- closeModal(){if(ui.modal&&ui.modal.kind==='next')localStorage.removeItem(QK);ui.modal=null;render()},
+ closeModal(){if(ui.modal&&ui.modal.kind==='cfgAsk')return;if(ui.modal&&ui.modal.kind==='next')localStorage.removeItem(QK);ui.modal=null;render()},
  nextPrint(){if(pendingUrl)location.href=pendingUrl},
  order(d){ui.modal={kind:'order',id:d.id};render()},
  reprint(d){printOrder(db.orders.find(o=>o.id===d.id),false,1)},
@@ -452,6 +458,8 @@ const act={
    ['類別','數量','金額']].concat(r.cats.map(c=>[c.name,c.qty,c.amt]),[[],['商品','類別','數量','金額']],r.items.map(i=>[i.name,i.cat,i.qty,i.amt]),[[],['日期','筆數','現金','網路訂單','營業淨額']],r.days.map(d=>[d.date,d.count,d.cash,d.online,d.net]));
   download('magma-report-'+r.from+'_'+r.to+'.csv','\ufeff'+rows.map(x=>x.map(q).join(',')).join('\r\n'),'text/csv')},
  logout(){const n=pendingN();ask('登出？',n?'還有 '+n+' 筆資料尚未上傳到雲端，建議等右上角顯示「已同步」再登出。':'登出後要重新輸入帳號密碼才能使用。雲端資料不會被刪除。','登出',()=>{localStorage.removeItem(AK);authed=false;lock();ui.tab='sale';if(fb)fb.U.signOut(fb.auth).catch(()=>{})})},
+ cfgLocal(){sync.cfgAsk='';db.cfgU=Date.now();sync.out.cfg=true;saveSync();save();ui.modal=null;render();syncNow();toast('已採用這台裝置的菜單，正在上傳')},
+ cfgRemote(){sync.cfgAsk='';sync.out.cfg=false;db.cfgU=-1;saveSync();ui.modal=null;render();syncNow();toast('已採用雲端的菜單')},
  syncBtn(){syncNow();toast('同步中…')},
  pwOpen(){ui.modal={kind:'pw'};render()},
  async pwOk(){const g=i=>document.getElementById(i),cur=g('pwCur').value,nw=g('pwNew').value,nw2=g('pwNew2').value,msg=t=>{const e=g('pwMsg');if(e)e.textContent=t};
