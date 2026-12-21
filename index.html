@@ -102,8 +102,9 @@ const no8=n=>String(n).padStart(8,'0');
 function fresh(){return{menu:SEED.map(([name,items])=>({id:uid(),name,items:items.map(([n,p])=>({id:uid(),name:n,price:p}))})),orders:[],closes:[],nextNo:1,
  settings:{name:'MAGMA',footer:'感謝您對美格瑪MAGMA的喜愛\n建議您產品沒有食用完畢\n冷凍保存十五日或冷藏保存三日\n有任何問題歡迎於營業時間\n11點至19點來電062220800洽詢',copies:2,paper:2,pv:1,printer:'star',logo:''}}}
 function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.menu){if(!d.settings.pv){d.settings.paper=2;d.settings.pv=1;localStorage.setItem(KEY,JSON.stringify(d))}return d}}catch(e){}return fresh()}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){toast('儲存失敗：空間不足，請先匯出備份')}}
+function save(){const sig=cfgSig();if(sig!==lastCfgSig){lastCfgSig=sig;db.cfgU=Date.now();sync.out.cfg=true;saveSync();pushSoon()}try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){toast('儲存失敗：空間不足，請先匯出備份')}}
 let db=load();
+function norm(){db.closes.forEach(c=>{if(!c.id)c.id=uid()})}norm();
 const ui={tab:'sale',cat:db.menu[0]&&db.menu[0].id,cart:[],disc:null,modal:null,day:today(),toast:'',rep:null};
 let toastTimer;
 function toast(m){ui.toast=m;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{ui.toast='';render()},3500);render()}
@@ -115,13 +116,66 @@ const dayOrders=day=>db.orders.filter(o=>o.date===day);
 function stats(day){const all=dayOrders(day),ok=all.filter(o=>!o.void);const sum=p=>ok.filter(o=>o.pay===p).reduce((s,o)=>s+o.total,0);
  return{count:ok.length,voids:all.length-ok.length,net:ok.reduce((s,o)=>s+o.total,0),cash:sum('現金'),online:sum('網路訂單'),disc:ok.reduce((s,o)=>s+o.discount,0)}}
 
-/* ---------- 登入 ---------- */
-const AK='magma-pos-auth',AUTH='21f02755617dcd42bd20ceaef0321b3e1c9a87ef0a8dff8e69e2b43f4fa01488';
-let authed=localStorage.getItem(AK)===AUTH;
-async function sha(t){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+/* ---------- 登入與雲端同步（Firebase） ---------- */
+const FB={apiKey:'AIzaSyAGyYyPF8xII8q9Ppp0DeR40KsW1qRvJA8',authDomain:'magma-pos-28e40.firebaseapp.com',projectId:'magma-pos-28e40',appId:'1:1097523737784:web:ade1ade3e65887e77df04d'};
+const MAIL='@magma-pos-28e40.firebaseapp.com',ROOT=/^(localhost|127\.0\.0\.1)$/.test(location.hostname)?'stores/test/':'stores/main/',AK='magma-pos-auth',SK='magma-pos-sync';
+let fb=null,fbUser=null,fbLoading=null,syncErr='',authed=localStorage.getItem(AK)==='fb1';
+function loadSync(){try{const x=JSON.parse(localStorage.getItem(SK));if(x&&x.out&&x.last)return x}catch(e){}return{init:false,last:{orders:0,closes:0},out:{orders:[],closes:[],cfg:false}}}
+let sync=loadSync();
+const saveSync=()=>{try{localStorage.setItem(SK,JSON.stringify(sync))}catch(e){}};
+const CFG_KEYS=['name','footer','logo','copies','pin'];
+function cfgPart(){const st={};CFG_KEYS.forEach(k=>{if(db.settings[k]!==undefined)st[k]=db.settings[k]});return{menu:db.menu,settings:st,noFloor:db.noFloor||0}}
+const cfgSig=()=>JSON.stringify(cfgPart());
+let lastCfgSig=cfgSig();
+function applyCfg(d){if(Array.isArray(d.menu))db.menu=d.menu;const st=d.settings||{};CFG_KEYS.forEach(k=>{if(st[k]===undefined)delete db.settings[k];else db.settings[k]=st[k]});
+ if(db.settings.name===undefined)db.settings.name='MAGMA';if(db.settings.footer===undefined)db.settings.footer='';if(db.settings.logo===undefined)db.settings.logo='';if(db.settings.copies===undefined)db.settings.copies=2;
+ db.noFloor=d.noFloor||0;db.cfgU=d.u||0;lastCfgSig=cfgSig();if(!db.menu.find(c=>c.id===ui.cat))ui.cat=db.menu[0]&&db.menu[0].id}
+function mark(kind,id){if(!sync.out[kind].includes(id))sync.out[kind].push(id);saveSync();pushSoon()}
+const pendingN=()=>sync.out.orders.length+sync.out.closes.length+(sync.out.cfg?1:0);
+function cloudTxt(){if(!fb||!fbUser)return '☁ 未連線';const n=pendingN();return n?'☁ 待上傳 '+n:syncErr?'☁ 同步失敗':'☁ 已同步'}
+function updateBadge(){const e=document.getElementById('cloud');if(e)e.textContent=cloudTxt()}
+function fbInit(){if(fb)return Promise.resolve(fb);if(fbLoading)return fbLoading;
+ fbLoading=(async()=>{const [A,U,F]=await Promise.all([import('./firebase-app.js'),import('./firebase-auth.js'),import('./firebase-firestore-lite.js')]);
+  const app=A.initializeApp(FB),auth=U.getAuth(app);await auth.authStateReady();
+  const x={auth,fs:F.getFirestore(app),U,F};fbUser=auth.currentUser;U.onAuthStateChanged(auth,u=>{fbUser=u;updateBadge()});fb=x;return x})();
+ fbLoading.catch(()=>{fbLoading=null});return fbLoading}
+async function pull(){
+ const F=fb.F;let changed=false;
+ if(!sync.init){sync.out.orders=db.orders.map(o=>o.id);sync.out.closes=db.closes.map(c=>c.id);sync.last={orders:0,closes:0}}
+ for(const kind of ['orders','closes']){
+  const since=F.Timestamp.fromMillis(Math.max(0,(sync.last[kind]||0)-10000));
+  const snap=await F.getDocs(F.query(F.collection(fb.fs,ROOT+kind),F.where('st','>',since)));let mx=sync.last[kind]||0;
+  snap.forEach(x=>{const d=x.data(),st=d.st&&d.st.toMillis?d.st.toMillis():0;delete d.st;mx=Math.max(mx,st);if(!d.id||sync.out[kind].includes(d.id))return;
+   const i=db[kind].findIndex(y=>y.id===d.id);if(i<0){db[kind].push(d);changed=true}else if(JSON.stringify(db[kind][i])!==JSON.stringify(d)){db[kind][i]=d;changed=true}});
+  sync.last[kind]=mx}
+ const c=await F.getDoc(F.doc(fb.fs,ROOT+'config/main'));
+ if(c.exists()){const d=c.data();if(!sync.init){applyCfg(d);sync.out.cfg=false;changed=true}else if(!sync.out.cfg&&d.u!==db.cfgU){applyCfg(d);changed=true}}
+ else sync.out.cfg=true;
+ sync.init=true;saveSync();
+ if(changed){db.orders.sort((a,b)=>a.time<b.time?-1:a.time>b.time?1:0);db.closes.sort((a,b)=>a.at<b.at?-1:a.at>b.at?1:0);
+  db.nextNo=Math.max(db.nextNo||1,db.noFloor||0,db.orders.reduce((m,o)=>Math.max(m,o.no),0)+1);save();
+  const el=document.activeElement,typing=el&&/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);if(!typing&&!ui.modal&&ui.tab!=='close')render()}}
+async function push(){
+ const F=fb.F,clean=d=>Object.assign(JSON.parse(JSON.stringify(d)),{st:F.serverTimestamp()});
+ for(const kind of ['orders','closes'])while(sync.out[kind].length){
+  const ids=sync.out[kind].slice(0,200),batch=F.writeBatch(fb.fs);let n=0;
+  ids.forEach(id=>{const d=db[kind].find(x=>x.id===id);if(d){batch.set(F.doc(fb.fs,ROOT+kind+'/'+id),clean(d));n++}});
+  if(n)await batch.commit();sync.out[kind]=sync.out[kind].filter(id=>!ids.includes(id));saveSync();updateBadge()}
+ if(sync.out.cfg){const u=db.cfgU||(db.cfgU=Date.now());await F.setDoc(F.doc(fb.fs,ROOT+'config/main'),clean(Object.assign(cfgPart(),{u})));if(db.cfgU===u){sync.out.cfg=false;saveSync()}}}
+let syncing=false,syncAgain=false,pushT;
+async function syncNow(){if(!authed)return;if(syncing){syncAgain=true;return}syncing=true;
+ try{await fbInit();if(fbUser){await pull();await push();syncErr=''}}catch(e){syncErr=String(e&&(e.code||e.message)||e)}
+ syncing=false;updateBadge();if(syncAgain){syncAgain=false;syncNow()}}
+function pushSoon(){clearTimeout(pushT);pushT=setTimeout(syncNow,400)}
+setInterval(()=>{if(document.visibilityState==='visible')syncNow()},60000);
+addEventListener('online',()=>syncNow());document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')syncNow()});
+const authMsg=e=>{const c=e&&e.code||'';return /invalid-credential|wrong-password|user-not-found|invalid-email|missing-password/.test(c)?'帳號或密碼錯誤':/network/.test(c)?'無法連線，請檢查網路':/too-many/.test(c)?'嘗試太多次，請稍後再試':/weak-password/.test(c)?'新密碼太短，至少 6 個字':'發生錯誤：'+(c||e&&e.message||e)};
 async function doLogin(){const u=document.getElementById('lgUser').value.trim().toLowerCase(),pw=document.getElementById('lgPass').value,m=document.getElementById('lgMsg');
- let h='';try{h=await sha('magma-pos|'+u+'|'+pw)}catch(e){m.textContent='這個瀏覽器無法登入，請改用 Safari 開啟 https 網址';return}
- if(h===AUTH){localStorage.setItem(AK,AUTH);authed=true;render()}else{m.textContent='帳號或密碼錯誤';document.getElementById('lgPass').value=''}}
+ if(!u||!pw){m.textContent='請輸入帳號和密碼';return}m.textContent='登入中…';
+ try{await fbInit()}catch(e){m.textContent='無法連線，請檢查網路後再試';return}
+ try{const r=await fb.U.signInWithEmailAndPassword(fb.auth,u.includes('@')?u:u+MAIL,pw);fbUser=r.user;localStorage.setItem(AK,'fb1');authed=true;render();syncNow()}
+ catch(e){const m2=document.getElementById('lgMsg');if(m2)m2.textContent=authMsg(e);const pwEl=document.getElementById('lgPass');if(pwEl)pwEl.value=''}}
+function startCloud(){fbInit().then(()=>{if(fbUser&&!authed){authed=true;localStorage.setItem(AK,'fb1');render()}else if(!fbUser&&authed){authed=false;localStorage.removeItem(AK);render()}syncNow()}).catch(()=>updateBadge())}
 const loginHtml=()=>`<div class="page" style="max-width:420px;margin:8vh auto 0"><div class="card"><h3 style="text-align:center;letter-spacing:.2em">MAGMA POS</h3><form id="lgForm">
  <label><span>帳號</span><input id="lgUser" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="username"></label>
  <label><span>密碼</span><input id="lgPass" type="password" autocomplete="current-password"></label>
@@ -167,7 +221,7 @@ function render(){
  const tabs=[['sale','結帳'],['orders','訂單'],['close','關帳'],['report','報表'],['menu','商品'],['settings','設定']];
  const s=stats(today());
  document.getElementById('app').innerHTML=`<nav><b>MAGMA</b>${tabs.map(([k,n])=>`<button class="${ui.tab===k?'on':''}" data-act="tab" data-id="${k}">${n}</button>`).join('')}${db.settings.pin&&ui.admin?'<button data-act="lock">🔒 鎖定</button>':''}
- <span>今日 ${s.count} 筆　${money(s.net)}　v9</span></nav><main>${views[ui.tab]()}</main>${ui.modal?modalHtml():''}${ui.printing?'<div class="mask"><div class="dlg"><h3>列印中…</h3><p>請稍候，不要離開這個畫面。</p></div></div>':''}${ui.toast?`<div class="toast">${esc(ui.toast)}</div>`:''}`;
+ <span>今日 ${s.count} 筆　${money(s.net)}　<i id="cloud" style="font-style:normal">${cloudTxt()}</i>　v10</span></nav><main>${views[ui.tab]()}</main>${ui.modal?modalHtml():''}${ui.printing?'<div class="mask"><div class="dlg"><h3>列印中…</h3><p>請稍候，不要離開這個畫面。</p></div></div>':''}${ui.toast?`<div class="toast">${esc(ui.toast)}</div>`:''}`;
 }
 const views={
  sale(){
@@ -229,11 +283,11 @@ const views={
    <label><span>紙寬</span><select data-ch="setNum" data-id="paper"><option value="3" ${s.paper==3?'selected':''}>80mm（3 吋）</option><option value="2" ${s.paper==2?'selected':''}>58mm（2 吋）</option></select></label>
    <label><span>下一張單號</span><input type="number" data-ch="nextNo" value="${db.nextNo}"></label>
    <div class="row"><button class="ghost" data-act="testPrint">測試列印（會開錢箱）</button></div></div>
-  <div class="card"><h3>登入</h3><p style="color:#777">這台裝置登入後會保持登入。換人保管 iPad 或送修前請先登出。</p><div class="row"><button class="ghost" data-act="logout">登出</button></div></div>
+  <div class="card"><h3>登入與雲端</h3><p style="color:#777">這台裝置登入後會保持登入。換人保管 iPad 或送修前請先登出。</p><p>雲端狀態：<b>${cloudTxt()}</b>${syncErr?`<br><small style="color:#b3261e">${esc(syncErr)}</small>`:''}</p><div class="row"><button class="ghost" data-act="syncBtn">立即同步</button><button class="ghost" data-act="pwOpen">變更登入密碼</button><button class="ghost" data-act="logout">登出</button></div></div>
   <div class="card"><h3>管理密碼</h3><p style="color:#777">設定後，進入「報表、商品、設定」、作廢訂單、查看以前日期的訂單都要先輸入密碼。結帳、當日訂單、關帳不受影響。回到「結帳」頁會自動鎖定。</p>
    <p>目前狀態：<b>${s.pin?'已設定':'未設定（任何人都能進入）'}</b></p>
    <div class="row"><button class="dark" data-act="pinSet">${s.pin?'變更密碼':'設定密碼'}</button>${s.pin?'<button class="ghost" data-act="pinClear">取消密碼</button>':''}</div></div>
-  <div class="card"><h3>資料</h3><p style="color:#777">資料只存在這台 iPad 的瀏覽器裡。請定期匯出備份；清除 Safari 網站資料會把資料刪掉。</p>
+  <div class="card"><h3>資料</h3><p style="color:#777">訂單、關帳紀錄、商品和收據設定會自動同步到雲端；出單機設定（列印方式、紙寬、裁切方式）只存在這台裝置。仍可隨時匯出備份留存。</p>
    <div class="row"><button class="ghost" data-act="csv">匯出訂單 CSV</button><button class="ghost" data-act="backup">匯出完整備份</button></div>
    <label><span>匯入備份</span><input type="file" accept=".json,application/json" data-ch="import"></label></div></div>`}
 };
@@ -251,6 +305,8 @@ function modalHtml(){
   <tr><td>${o.pay}${o.pay==='現金'?` 收 ${money(o.received)}`:''}</td><td class="r">${o.pay==='現金'?'找 '+money(o.change):''}</td></tr></table>
   <div class="row"><button class="ghost" data-act="reprint" data-id="${o.id}">重印</button>${o.void?'':`<button class="danger" data-act="void" data-id="${o.id}">作廢</button>`}<button class="ghost" data-act="closeModal">關閉</button></div></div></div>`}
  if(m.kind==='confirm')return `<div class="mask"><div class="dlg"><h3>${esc(m.title)}</h3><p>${esc(m.text||'')}</p><div class="row"><button class="ghost" data-act="closeModal">取消</button><button class="danger" data-act="confirmOk">${esc(m.okText||'確定')}</button></div></div></div>`;
+ if(m.kind==='pw')return `<div class="mask"><div class="dlg"><h3>變更登入密碼</h3><label><span>目前密碼</span><input id="pwCur" type="password" autocomplete="current-password"></label><label><span>新密碼</span><input id="pwNew" type="password" autocomplete="new-password"></label><label><span>再輸入一次</span><input id="pwNew2" type="password" autocomplete="new-password"></label>
+  <p id="pwMsg" style="color:#b3261e;min-height:1.4em"></p><div class="row"><button class="ghost" data-act="closeModal">取消</button><button class="pri" data-act="pwOk">變更</button></div></div></div>`;
  if(m.kind==='next')return `<div class="mask"><div class="dlg"><h3>正在列印下一聯…</h3><p>如果沒有自動印出，請按下方按鈕。</p><div class="row"><button class="ghost" data-act="closeModal">不印了</button><button class="pri" data-act="nextPrint">列印下一聯</button></div></div></div>`;
  return '';
 }
@@ -353,7 +409,7 @@ function findItem(id){for(const c of db.menu){const i=c.items.find(x=>x.id===id)
 function finish(pay,received){
  const sub=subtotal(),da=discAmt(),t=sub-da,now=new Date(),d=today(now);
  const o={id:uid(),no:db.nextNo++,dayNo:dayOrders(d).length+1,date:d,time:now.toISOString(),items:ui.cart.map(l=>({name:l.name,cat:l.cat,price:l.price,qty:l.qty})),subtotal:sub,discount:da,total:t,pay,received:received||0,change:pay==='現金'?(received||0)-t:0,void:false};
- db.orders.push(o);save();ui.cart=[];ui.disc=null;ui.modal=null;
+ db.orders.push(o);mark('orders',o.id);save();ui.cart=[];ui.disc=null;ui.modal=null;
  toast(pay==='現金'?`已結帳　找零 ${money(o.change)}`:'已結帳（網路訂單）');
  printOrder(o,pay==='現金');
 }
@@ -384,10 +440,10 @@ const act={
  nextPrint(){if(pendingUrl)location.href=pendingUrl},
  order(d){ui.modal={kind:'order',id:d.id};render()},
  reprint(d){printOrder(db.orders.find(o=>o.id===d.id),false,1)},
- void(d){const o=db.orders.find(x=>x.id===d.id);needAdmin(()=>ask('作廢 #'+no8(o.no)+'？','作廢後無法復原，金額會從營業額扣除。','作廢',()=>{o.void=true;o.voidAt=new Date().toISOString()}))},
+ void(d){const o=db.orders.find(x=>x.id===d.id);needAdmin(()=>ask('作廢 #'+no8(o.no)+'？','作廢後無法復原，金額會從營業額扣除。','作廢',()=>{o.void=true;o.voidAt=new Date().toISOString();mark('orders',o.id)}))},
  doClose(){const s=stats(today()),f=Number(document.getElementById('cFloat').value||0),cv=document.getElementById('cCount').value,staff=document.getElementById('cStaff').value.trim();
   if(cv==='')return toast('請輸入實點現金');if(!staff)return toast('請輸入負責人');
-  const c=Object.assign({date:today(),at:new Date().toISOString(),staff,float:f,counted:Number(cv),diff:Number(cv)-(f+s.cash)},s);db.closes.push(c);save();toast('已關帳　短溢 '+money(c.diff));send(px=>[summaryHtml(c,px)],false,[summaryOps(c)])},
+  const c=Object.assign({id:uid(),date:today(),at:new Date().toISOString(),staff,float:f,counted:Number(cv),diff:Number(cv)-(f+s.cash)},s);db.closes.push(c);mark('closes',c.id);save();toast('已關帳　短溢 '+money(c.diff));send(px=>[summaryHtml(c,px)],false,[summaryOps(c)])},
  printSum(){const c=Object.assign({date:today(),at:new Date().toISOString()},stats(today()));send(px=>[summaryHtml(c,px)],false,[summaryOps(c)])},
  repQuick(d){const n=new Date(),y=n.getFullYear(),m=n.getMonth();ui.rep=d.id==='today'?{from:today(),to:today()}:d.id==='last'?monthRange(y,m-1):d.id==='year'?{from:y+'-01-01',to:y+'-12-31'}:monthRange(y,m);render()},
  repPrint(){const g=repRange(),r=report(g.from,g.to);send(px=>[reportHtml(r,px)],false,[reportOps(r)])},
@@ -395,7 +451,12 @@ const act={
   const rows=[['銷售報表',r.from+' ~ '+r.to],[],['營業淨額',r.net],['營業天數',r.days.length],['結帳筆數',r.count],['現金',r.cash],['網路訂單',r.online],['銷售合計（折扣前）',r.gross],['折扣合計',r.disc],['作廢張數',r.voids],[],
    ['類別','數量','金額']].concat(r.cats.map(c=>[c.name,c.qty,c.amt]),[[],['商品','類別','數量','金額']],r.items.map(i=>[i.name,i.cat,i.qty,i.amt]),[[],['日期','筆數','現金','網路訂單','營業淨額']],r.days.map(d=>[d.date,d.count,d.cash,d.online,d.net]));
   download('magma-report-'+r.from+'_'+r.to+'.csv','\ufeff'+rows.map(x=>x.map(q).join(',')).join('\r\n'),'text/csv')},
- logout(){ask('登出？','登出後要重新輸入帳號密碼才能使用。資料不會被刪除。','登出',()=>{localStorage.removeItem(AK);authed=false;lock();ui.tab='sale'})},
+ logout(){const n=pendingN();ask('登出？',n?'還有 '+n+' 筆資料尚未上傳到雲端，建議等右上角顯示「已同步」再登出。':'登出後要重新輸入帳號密碼才能使用。雲端資料不會被刪除。','登出',()=>{localStorage.removeItem(AK);authed=false;lock();ui.tab='sale';if(fb)fb.U.signOut(fb.auth).catch(()=>{})})},
+ syncBtn(){syncNow();toast('同步中…')},
+ pwOpen(){ui.modal={kind:'pw'};render()},
+ async pwOk(){const g=i=>document.getElementById(i),cur=g('pwCur').value,nw=g('pwNew').value,nw2=g('pwNew2').value,msg=t=>{const e=g('pwMsg');if(e)e.textContent=t};
+  if(!cur||!nw)return msg('請填寫目前密碼和新密碼');if(nw.length<8)return msg('新密碼至少 8 個字');if(nw!==nw2)return msg('兩次輸入的新密碼不一致');if(!fb||!fbUser)return msg('目前沒有連上雲端，請確認網路後再試');
+  msg('處理中…');try{await fb.U.reauthenticateWithCredential(fbUser,fb.U.EmailAuthProvider.credential(fbUser.email,cur));await fb.U.updatePassword(fbUser,nw);ui.modal=null;toast('登入密碼已變更')}catch(e){msg(/invalid-credential|wrong-password/.test(e&&e.code||'')?'目前密碼不正確':authMsg(e))}},
  pinSet(){pad({title:'設定新管理密碼（4～6 位數字）',raw:1,ok:a=>{if(a.length<4){toast('至少 4 位數字');return false}
   pad({title:'再輸入一次新密碼',raw:1,ok:b=>{ui.modal=null;if(a!==b){toast('兩次輸入不一致，密碼沒有變更')}else{db.settings.pin=hashPin(a);ui.admin=true;save();toast('管理密碼已設定')}return 'done'}});return 'done'}})},
  pinClear(){ask('取消管理密碼？','取消後任何人都能進入報表、商品、設定。','取消密碼',()=>{delete db.settings.pin})},
@@ -421,10 +482,10 @@ const ch={
  itemPrice(t,d){findItem(d.id).i.price=Math.round(Number(t.value)||0);save()},
  set(t,d){db.settings[d.id]=t.value;save()},
  setNum(t,d){db.settings[d.id]=Number(t.value);save()},
- nextNo(t){const v=Math.floor(Number(t.value)),max=db.orders.reduce((m,o)=>Math.max(m,o.no),0);if(v>max){db.nextNo=v;save()}else{toast('單號必須大於已用過的 '+max);t.value=db.nextNo}},
+ nextNo(t){const v=Math.floor(Number(t.value)),max=db.orders.reduce((m,o)=>Math.max(m,o.no),0);if(v>max){db.nextNo=v;db.noFloor=v;save()}else{toast('單號必須大於已用過的 '+max);t.value=db.nextNo}},
  logo(t){const f=t.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>{const w=Math.min(img.width,480),c=document.createElement('canvas');c.width=w;c.height=Math.round(img.height*w/img.width);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);db.settings.logo=c.toDataURL('image/jpeg',.8);save();render()};img.src=r.result};r.readAsDataURL(f)},
  import(t){const f=t.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{let d;try{d=JSON.parse(r.result)}catch(e){}if(!d||!d.menu||!d.orders)return toast('檔案格式不正確');
-  ask('匯入備份？','會取代這台裝置上現有的 '+db.orders.length+' 筆訂單與商品設定。','取代',()=>{db=d;ui.cat=db.menu[0]&&db.menu[0].id})};r.readAsText(f)}
+  ask('匯入備份？','會取代這台裝置上現有的 '+db.orders.length+' 筆訂單與商品設定，並上傳到雲端。','取代',()=>{const keep={printer:db.settings.printer,paper:db.settings.paper,cutMode:db.settings.cutMode,pv:1};db=d;db.closes=db.closes||[];Object.assign(db.settings,keep);norm();ui.cat=db.menu[0]&&db.menu[0].id;sync.out.orders=db.orders.map(o=>o.id);sync.out.closes=db.closes.map(c=>c.id);sync.last={orders:0,closes:0};saveSync();pushSoon()})};r.readAsText(f)}
 };
 document.addEventListener('click',e=>{const t=e.target.closest('[data-act]');if(t&&act[t.dataset.act])act[t.dataset.act](t.dataset,t)});
 document.addEventListener('submit',e=>{if(e.target.id==='lgForm'){e.preventDefault();doLogin()}});
@@ -439,6 +500,7 @@ document.addEventListener('input',e=>{if(e.target.id==='cFloat'||e.target.id==='
 })();
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 render();
+startCloud();
 </script>
 </body>
 </html>
