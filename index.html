@@ -162,6 +162,7 @@ const views={
    <label><span>單尾文字</span><textarea data-ch="set" data-id="footer" rows="5" style="width:min(420px,100%);vertical-align:top">${esc(s.footer)}</textarea></label>
    <label><span>列印張數</span><select data-ch="setNum" data-id="copies">${[1,2,3].map(n=>`<option ${s.copies==n?'selected':''}>${n}</option>`).join('')}</select></label>
    <label><span>列印方式</span><select data-ch="set" data-id="printer"><option value="star" ${s.printer==='star'?'selected':''}>Star 出單機（PassPRNT App）</option><option value="browser" ${s.printer==='browser'?'selected':''}>瀏覽器列印（AirPrint）</option><option value="none" ${s.printer==='none'?'selected':''}>不列印</option></select></label>
+   <label><span>多聯裁切方式</span><select data-ch="set" data-id="cutMode">${[['chain','自動連續列印（每聯裁切）'],['tap','每聯按一次（每聯裁切）'],['strip','印成一長條（不裁切）']].map(([v,n])=>`<option value="${v}" ${(s.cutMode||'chain')===v?'selected':''}>${n}</option>`).join('')}</select></label>
    <label><span>紙寬</span><select data-ch="setNum" data-id="paper"><option value="3" ${s.paper==3?'selected':''}>80mm（3 吋）</option><option value="2" ${s.paper==2?'selected':''}>58mm（2 吋）</option></select></label>
    <label><span>下一張單號</span><input type="number" data-ch="nextNo" value="${db.nextNo}"></label>
    <div class="row"><button class="ghost" data-act="testPrint">測試列印（會開錢箱）</button></div></div>
@@ -212,16 +213,19 @@ function send(parts,drawer){
  const s=db.settings;if(s.printer==='none')return;
  if(s.printer==='browser'){document.getElementById('printArea').innerHTML=parts(12).join('<div style="page-break-after:always"></div>');setTimeout(()=>window.print(),50);return}
  // 每一聯各送一次列印工作，出單機才會在每聯之間自動裁切；錢箱只在第一聯開
- const urls=parts(s.paper==2?22:26).map((b,i)=>starUrl(b,drawer&&i===0));
- localStorage.setItem(QK,JSON.stringify(urls.slice(1)));
- location.href=urls[0];
+ const bodies=parts(s.paper==2?22:26),site=location.origin+location.pathname,mode=s.cutMode||'chain';
+ if(mode==='strip'){localStorage.removeItem(QK);location.href=starUrl(bodies.join('<div style="border-top:2px dashed #000;margin:1.5em 0"></div>'),drawer,site);return}
+ if(mode==='tap'){const urls=bodies.map((b,i)=>starUrl(b,drawer&&i===0,site));localStorage.setItem(QK,JSON.stringify(urls.slice(1)));location.href=urls[0];return}
+ // chain：第一聯印完後由 PassPRNT 直接接著印下一聯（把下一聯的列印網址當成 back），最後才回到 POS
+ let next=site;for(let i=bodies.length-1;i>=0;i--)next=starUrl(bodies[i],drawer&&i===0,next)+(i>0?'&zz=1':'');
+ localStorage.removeItem(QK);location.href=next;
 }
 const QK='magma-pos-queue';
 let pendingUrl='';
-function starUrl(body,drawer){
+function starUrl(body,drawer,back){
  const w=db.settings.paper==2?384:576;
  const html='<html><head><meta charset="utf-8"><meta name="format-detection" content="telephone=no"><meta name="viewport" content="width='+w+'"></head><body style="margin:0;width:'+w+'px">'+body+'</body></html>';
- return 'starpassprnt://v1/print/nopreview?back='+encodeURIComponent(location.origin+location.pathname)+'&size='+w+'&drawer='+(drawer?'ahead':'off')+'&cut=partial&html='+encodeURIComponent(html);
+ return 'starpassprnt://v1/print/nopreview?back='+encodeURIComponent(back)+'&size='+w+'&drawer='+(drawer?'ahead':'off')+'&cut=partial&html='+encodeURIComponent(html);
 }
 function printOrder(o,drawer,copies){send(px=>Array.from({length:copies||db.settings.copies},()=>receiptHtml(o,px)),drawer)}
 
