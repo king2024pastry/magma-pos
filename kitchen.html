@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>美格瑪｜廚房看單</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;font-family:-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;background:#1d1a17;color:#f4f1ea;font-size:18px}
+button{font:inherit;border:0;border-radius:10px;background:#3a342e;color:#f4f1ea;padding:10px 14px;cursor:pointer;touch-action:manipulation}
+button:active{filter:brightness(1.25)}
+input{font:inherit;padding:12px;border:1px solid #cfcabd;border-radius:8px;background:#fff;color:#222;width:100%}
+header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;background:#2b2622;position:sticky;top:0;z-index:2}
+header b{color:#f5c04a;letter-spacing:.06em;margin-right:auto}
+header span{font-size:14px;color:#bbb}
+main{padding:12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px;align-items:start}
+.card{background:#fffdf8;color:#222;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;border-top:10px solid #f5c04a}
+.card.in{border-top-color:#6aa9e9}
+.card.late{border-top-color:#e5484d}
+.top{display:flex;align-items:baseline;gap:8px}
+.no{font-size:2.6em;font-weight:800;line-height:1}
+.ty{font-weight:700;padding:3px 10px;border-radius:8px;background:#f5c04a}
+.in .ty{background:#6aa9e9;color:#fff}
+.un{font-weight:700;padding:3px 10px;border-radius:8px;background:#e5484d;color:#fff}
+.ago{margin-left:auto;color:#666;font-size:.85em}
+.late .ago{color:#e5484d;font-weight:700}
+.who{color:#555;font-size:.9em}
+.it{display:flex;gap:8px;font-size:1.3em;font-weight:600;border-top:1px solid #e8e3d8;padding-top:6px}
+.it i{font-style:normal;flex:none;min-width:2em;color:#a0651a}
+.it small{display:block;font-weight:400;color:#b3261e;font-size:.75em}
+.done{background:#2e7d32;color:#fff;font-weight:700;padding:14px;font-size:1.1em;margin-top:4px}
+.empty{grid-column:1/-1;text-align:center;color:#999;padding:18vh 0;font-size:1.3em}
+.hist{padding:0 12px 30px}
+.hist h4{margin:14px 0 6px;color:#bbb;font-weight:400}
+.hist div{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #3a342e;color:#ccc}
+.hist div span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.login{max-width:420px;margin:10vh auto 0;padding:20px;background:#fffdf8;color:#222;border-radius:14px}
+.login label{display:block;margin-bottom:12px}
+.login button{background:#2b2622;color:#fff;width:100%;padding:14px}
+.start{position:fixed;inset:0;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;z-index:9}
+.start button{background:#f5c04a;color:#222;font-weight:800;font-size:1.5em;padding:26px 34px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+const FB={apiKey:'AIzaSyAGyYyPF8xII8q9Ppp0DeR40KsW1qRvJA8',authDomain:'magma-pos-28e40.firebaseapp.com',projectId:'magma-pos-28e40',appId:'1:1097523737784:web:ade1ade3e65887e77df04d'};
+const MAIL='@magma-pos-28e40.firebaseapp.com',ROOT=/^(localhost|127\.0\.0\.1)$/.test(location.hostname)?'stores/test/':'stores/main/',KK='magma-pos-kds';
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dayKey=()=>{const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()};
+function loadK(){try{const x=JSON.parse(localStorage.getItem(KK));if(x&&x.day===dayKey()&&Array.isArray(x.done))return x}catch(e){}return{day:dayKey(),done:[],big:0}}
+let st=loadK(),holds={},holdT={},orders={},last=0,fb=null,user=null,state='load',err='',started=false,actx=null,msg='';
+const saveK=()=>{try{localStorage.setItem(KK,JSON.stringify(st))}catch(e){}};
+const withT=(p,ms)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r({code:'timeout'}),ms))]);
+async function fbInit(){if(fb)return fb;
+ try{Object.defineProperty(window,'indexedDB',{value:undefined,configurable:true})}catch(e){}
+ const [A,U,F]=await withT(Promise.all([import('./firebase-app.js'),import('./firebase-auth.js'),import('./firebase-firestore-lite.js')]),25000);
+ const app=A.initializeApp(FB),auth=U.initializeAuth(app,{persistence:[U.browserLocalPersistence,U.inMemoryPersistence]});await withT(auth.authStateReady(),12000);
+ user=auth.currentUser;fb={auth,fs:F.getFirestore(app),U,F};return fb}
+function beep(){try{if(!actx)return;[0,.3,.6].forEach(t=>{const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=988;o.connect(g);g.connect(actx.destination);g.gain.value=.4;o.start(actx.currentTime+t);o.stop(actx.currentTime+t+.2)})}catch(e){}}
+let wl=null;async function wake(){try{if(navigator.wakeLock&&document.visibilityState==='visible')wl=await navigator.wakeLock.request('screen')}catch(e){}}
+function start(){started=true;try{const C=window.AudioContext||window.webkitAudioContext;if(C){actx=actx||new C();if(actx.state==='suspended')actx.resume()}}catch(e){}wake();beep();render()}
+/* 收到雲端的訂單：只留今天、沒作廢的；回傳新進的張數 */
+function ingest(list){const day0=new Date();day0.setHours(0,0,0,0);let n=0;
+ list.forEach(d=>{if(!d||!d.id)return;const today=new Date(d.time)>=day0;
+  if(d.void||!today){delete orders[d.id];return}
+  if(d.hid&&st.done.includes('h:'+d.hid)&&!st.done.includes(d.id)){st.done.push(d.id);saveK()}
+  if(!orders[d.id]&&!st.done.includes(d.id)&&!(d.hid&&holdT[d.hid]))n++;orders[d.id]=d});return n}
+/* 櫃台暫存、還沒付款的單 */
+function ingestHolds(data){const next={};let n=0;Object.values(data||{}).forEach(v=>{if(Array.isArray(v))v.forEach(h=>{if(h&&h.id)next[h.id]=h})});
+ Object.values(next).forEach(h=>{if(!holdT[h.id]){holdT[h.id]=h.time;if(!st.done.includes('h:'+h.id))n++}});holds=next;return n}
+async function poll(){if(state!=='ok'||document.visibilityState!=='visible')return;
+ if(st.day!==dayKey()){st={day:dayKey(),done:[],big:st.big};orders={};holdT={};last=0;saveK()}
+ try{const F=fb.F,day0=new Date();day0.setHours(0,0,0,0);
+  const since=F.Timestamp.fromMillis(Math.max(day0.getTime(),last-10000));
+  const snap=await F.getDocs(F.query(F.collection(fb.fs,ROOT+'orders'),F.where('st','>',since))),got=[];
+  snap.forEach(x=>{const d=x.data(),t=d.st&&d.st.toMillis?d.st.toMillis():0;last=Math.max(last,t);got.push(d)});
+  const hd=await F.getDoc(F.doc(fb.fs,ROOT+'kds/holds'));
+  const first=!poll.ran;poll.ran=true;const n=ingestHolds(hd.exists()?hd.data():{})+ingest(got);if(n&&!first)beep();msg=''}
+ catch(e){msg=/permission|unauth/.test(String(e&&e.code))?'登入已失效，請重新登入':'連線中斷，重試中…'}
+ render()}
+function cards(){const paid=Object.values(orders),got={};paid.forEach(o=>{if(o.hid)got[o.hid]=1});
+ return paid.map(o=>Object.assign({},o,{key:o.id,time:o.hid&&holdT[o.hid]||o.time})).concat(Object.values(holds).filter(h=>!got[h.id]).map(h=>Object.assign({},h,{key:'h:'+h.id,unpaid:1})))}
+const pending=()=>cards().filter(o=>!st.done.includes(o.key)).sort((a,b)=>a.time<b.time?-1:1);
+function head(o){const m=/^掃碼\s*(\d+)\s*(.*)$/.exec(o.note||'');return m?{no:m[1],who:'掃碼　'+m[2]}:o.unpaid?{no:'暫存',who:o.note||''}:{no:'#'+(o.dayNo||o.no||''),who:o.note||''}}
+function card(o){const h=head(o),min=Math.max(0,Math.floor((Date.now()-new Date(o.time))/60000)),t=new Date(o.time);
+ return `<div class="card${o.type==='內用'?' in':''}${min>=10?' late':''}"><div class="top"><span class="no">${esc(h.no)}</span>${o.type?`<span class="ty">${esc(o.type)}</span>`:''}${o.unpaid?'<span class="un">未付款</span>':''}<span class="ago">${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}・${min} 分</span></div>
+ ${h.who.trim()?`<div class="who">${esc(h.who)}</div>`:''}
+ ${(o.items||[]).map(i=>`<div class="it"><i>×${esc(i.qty)}</i><div>${esc(i.name)}${i.note?`<small>${esc(i.note)}</small>`:''}</div></div>`).join('')}
+ <button class="done" data-done="${esc(o.key)}">已出餐</button></div>`}
+function render(){const el=document.getElementById('app');
+ if(state==='load'){el.innerHTML='<p class="empty">載入中…</p>';return}
+ if(state==='login'){if(document.getElementById('lgForm'))return;el.innerHTML=`<div class="login"><h3 style="text-align:center;margin-top:0">廚房看單　登入</h3><form id="lgForm"><label>帳號<input id="lgUser" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="username"></label><label>密碼<input id="lgPass" type="password" autocomplete="current-password"></label><p id="lgMsg" style="color:#b3261e;min-height:1.4em">${esc(err)}</p><button type="submit">登入</button></form></div>`;return}
+ const p=pending(),all=cards(),hist=st.done.slice(-8).reverse().map(k=>all.find(c=>c.key===k)).filter(Boolean);
+ document.body.style.fontSize=(18+st.big*3)+'px';
+ el.innerHTML=`<header><b>廚房看單　待出餐 ${p.length}</b><span>${esc(msg)}</span><button data-act="small">字小</button><button data-act="big">字大</button><button data-act="test">試鈴聲</button><button data-act="out">登出</button></header>
+ <main>${p.length?p.map(card).join(''):'<p class="empty">目前沒有待出餐的單</p>'}</main>
+ ${hist.length?`<div class="hist"><h4>剛剛已出餐（按錯可以還原）</h4>${hist.map(o=>{const h=head(o);return `<div><b>${esc(h.no)}</b><span>${esc((o.items||[]).map(i=>i.name+'×'+i.qty).join('、'))}</span><button data-undo="${esc(o.key)}">還原</button></div>`}).join('')}</div>`:''}
+ ${started?'':'<div class="start"><button data-act="start">點一下開始<br><small style="font-weight:400;font-size:.6em">開啟新單鈴聲、螢幕保持開著</small></button></div>'}`}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.act;
+ if(b.dataset.done){st.done.push(b.dataset.done);st.done=st.done.slice(-600);saveK();render()}
+ else if(b.dataset.undo){st.done=st.done.filter(x=>x!==b.dataset.undo);saveK();render()}
+ else if(a==='start')start();
+ else if(a==='test'){start()}
+ else if(a==='big'){st.big=Math.min(4,st.big+1);saveK();render()}
+ else if(a==='small'){st.big=Math.max(-2,st.big-1);saveK();render()}
+ else if(a==='out'){if(confirm('確定要登出廚房看單嗎？（同一台裝置上的 POS 也會一起登出雲端）'))fb.U.signOut(fb.auth).then(()=>{user=null;state='login';err='';render()})}});
+document.addEventListener('submit',async e=>{if(e.target.id!=='lgForm')return;e.preventDefault();
+ const u=document.getElementById('lgUser').value.trim().toLowerCase(),pw=document.getElementById('lgPass').value,m=document.getElementById('lgMsg');
+ if(!u||!pw){m.textContent='請輸入帳號和密碼';return}m.textContent='登入中…';
+ try{await fbInit();const r=await withT(fb.U.signInWithEmailAndPassword(fb.auth,u.includes('@')?u:u+MAIL,pw),25000);user=r.user;state='ok';render();poll()}
+ catch(x){const c=x&&x.code||'';m.textContent=c==='timeout'?'連線逾時，請確認網路後再試':/invalid-credential|wrong-password|user-not-found|invalid-email/.test(c)?'帳號或密碼錯誤':/network/.test(c)?'無法連線，請檢查網路':'發生錯誤：'+c;document.getElementById('lgPass').value=''}});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){if(started)wake();poll()}});
+setInterval(poll,6000);setInterval(()=>{if(state==='ok')render()},30000);
+render();
+fbInit().then(()=>{state=user?'ok':'login';render();poll()}).catch(()=>{state='login';err='無法載入，請確認網路後重新整理';render()});
+</script>
+</body>
+</html>
